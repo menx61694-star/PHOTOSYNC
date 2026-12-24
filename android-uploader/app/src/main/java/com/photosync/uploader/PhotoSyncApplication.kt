@@ -8,7 +8,7 @@ class PhotoSyncApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Create the embedded server here, but let LocalServerInfoView own startup.
+        // Create the embedded server wrapper lazily here; MainActivity owns start/stop.
         // This keeps socket binding out of Application startup.
         localServer = LocalServer(this, 18000)
     }
