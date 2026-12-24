@@ -422,8 +422,17 @@ def _lan_ipv4():
     return '127.0.0.1'
 
 
+_discovery_started = False
+_discovery_lock = threading.Lock()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    global _discovery_started
+    with _discovery_lock:
+        if not _discovery_started:
+            _discovery_started = True
+            threading.Thread(target=discovery_loop, name='photosync-discovery', daemon=True).start()
     host = _lan_ipv4()
     logger.info("PHOTOSYNC API ready at http://%s:%d/dashboard/", host, APP_PORT)
     print(f"PHOTOSYNC Dashboard (local host): http://localhost:{APP_PORT}/dashboard/", flush=True)
@@ -441,6 +450,11 @@ app.add_middleware(
     allow_headers=['*'],
     expose_headers=['X-PhotoSync-Session'],
 )
+app.state.photosync_manager = manager
+app.state.photosync_clear_web_pairings = clear_all_web_pairings
+app.state.photosync_get_web_meta = get_web_meta
+app.state.photosync_web_meta_path = web_meta_path
+app.state.photosync_write_json = write_json
 mount_dashboard(app)
 install_pin_auth(app)
 
@@ -1166,9 +1180,6 @@ def discovery_loop():
         logger.warning("LAN discovery listener on UDP port %d stopped: %s", DISCOVERY_PORT, exc)
     finally:
         sock.close()
-
-
-threading.Thread(target=discovery_loop, name='photosync-discovery', daemon=True).start()
 
 
 if __name__ == '__main__':

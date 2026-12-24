@@ -290,6 +290,10 @@ def logout(token=None):
     return response
 
 
+def _app_manager(app):
+    return getattr(getattr(app, "state", None), "photosync_manager", None)
+
+
 def _live_app_request(request: Request):
     device_id = (request.headers.get("X-PhotoSync-Device-ID") or "").strip()
     if not device_id:
@@ -298,8 +302,7 @@ def _live_app_request(request: Request):
     if client_ip.startswith("::ffff:"):
         client_ip = client_ip[len("::ffff:"):]
     try:
-        import main as server_main
-        manager = getattr(server_main, "manager", None)
+        manager = _app_manager(request.app)
         if manager is None:
             return False
         if hasattr(manager, "is_live_device_ip"):
@@ -380,11 +383,10 @@ def install(app):
     async def refresh_server_pin_info():
         pin = refresh_server_pairing_pin()
         try:
-            import main as server_main
-            clear_pairings = getattr(server_main, "clear_all_web_pairings", None)
+            clear_pairings = getattr(app.state, "photosync_clear_web_pairings", None)
             if callable(clear_pairings):
                 clear_pairings()
-            manager = getattr(server_main, "manager", None)
+            manager = _app_manager(app)
             if manager is not None:
                 await manager.disconnect_all()
         except Exception:
@@ -418,14 +420,16 @@ def install(app):
             _clear_attempts(pending.get("attempt_key", ""))
             token = mint_session(pending["device_id"], phone_ip=pending["phone_ip"], phone_cookie=cookie or "")
             try:
-                import main as server_main
-                meta = server_main.get_web_meta(web_client_id)
+                get_web_meta = getattr(app.state, "photosync_get_web_meta")
+                web_meta_path = getattr(app.state, "photosync_web_meta_path")
+                write_json = getattr(app.state, "photosync_write_json")
+                meta = get_web_meta(web_client_id)
                 old_token = meta.get("server_session_token", "")
                 meta["paired_device_id"] = pending["device_id"]
                 meta["phone_session_cookie"] = cookie or ""
                 meta["phone_ip"] = pending["phone_ip"]
                 meta["server_session_token"] = token
-                server_main.write_json(server_main.web_meta_path(web_client_id), meta)
+                write_json(web_meta_path(web_client_id), meta)
                 if old_token and old_token != token:
                     revoke_session(old_token)
             except Exception:
@@ -503,8 +507,7 @@ def install(app):
             if not _record_attempt(attempt_key):
                 return JSONResponse({"detail": "Too many PIN attempts; try again later"}, status_code=429)
             try:
-                import main as server_main
-                manager = getattr(server_main, "manager", None)
+                manager = _app_manager(request.app)
                 if manager is None or device_id not in manager.devices():
                     return JSONResponse({"detail": "Selected phone is not connected to this PC server"}, status_code=409)
             except Exception:
