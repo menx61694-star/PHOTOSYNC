@@ -3,6 +3,19 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def signingProps = new Properties()
+def signingPropsFile = rootProject.file('keystore.properties')
+if (signingPropsFile.exists()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+
+def ksPath = System.getenv('PHOTOSYNC_KEYSTORE_PATH') ?: signingProps.getProperty('storeFile')
+def ksPassword = System.getenv('PHOTOSYNC_KEYSTORE_PASSWORD') ?: signingProps.getProperty('storePassword')
+def ksAlias = System.getenv('PHOTOSYNC_KEY_ALIAS') ?: signingProps.getProperty('keyAlias')
+def ksKeyPassword = System.getenv('PHOTOSYNC_KEY_PASSWORD') ?: signingProps.getProperty('keyPassword')
+def ksFile = ksPath ? (new File(ksPath).isAbsolute() ? new File(ksPath) : rootProject.file(ksPath)) : null
+def hasSigningConfig = ksFile != null && ksFile.exists() && ksPassword && ksAlias && ksKeyPassword
+
 android {
     namespace 'com.photosync.uploader'
     compileSdk 35
@@ -13,6 +26,32 @@ android {
         targetSdk 35
         versionCode 4
         versionName '0.4.0'
+    }
+
+    if (hasSigningConfig) {
+        signingConfigs {
+            persistent {
+                storeFile ksFile
+                storePassword ksPassword
+                keyAlias ksAlias
+                keyPassword ksKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (hasSigningConfig) {
+                signingConfig signingConfigs.persistent
+            }
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (hasSigningConfig) {
+                signingConfig signingConfigs.persistent
+            }
+        }
     }
 
     compileOptions {
