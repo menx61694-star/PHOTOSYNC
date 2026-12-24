@@ -1,5 +1,6 @@
 package com.photosync.uploader
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -23,9 +24,14 @@ class MenuButton @JvmOverloads constructor(
         setOnClickListener { showMenu(it) }
     }
 
+    private fun launchActivity(target: Intent) {
+        if (context !is Activity) target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(target)
+    }
+
     private fun showMenu(anchor: View) {
         val prefs = context.getSharedPreferences("photosync", Context.MODE_PRIVATE)
-        val accent = parseColor(prefs.getString("theme_color", "#BDA4FF"))
+        val accent = parseColor(prefs.getString("theme_color", "#3568EE"))
         val accountName = prefs.getString("account_name", "")?.trim().orEmpty()
         val username = prefs.getString("account_username", "")?.trim().orEmpty()
         val email = prefs.getString("account_email", "")?.trim().orEmpty()
@@ -85,27 +91,33 @@ class MenuButton @JvmOverloads constructor(
         }
         root.addView(divider)
 
-        addItem(root, "⌂", "Home", accent) {
-            if (context !is MainActivity) context.startActivity(Intent(context, MainActivity::class.java))
-        }
-        addItem(root, "⚙", "Settings", accent) {
-            context.startActivity(Intent(context, SettingsActivity::class.java))
-        }
-        addItem(root, "◐", "Theme colour", accent) {
-            context.startActivity(Intent(context, SettingsActivity::class.java).putExtra("open_theme", true))
-        }
-        addItem(root, "✉", "Feedback", accent) {
-            context.startActivity(Intent(context, FeedbackActivity::class.java))
-        }
-        addItem(root, "●", "Account", accent) {
-            context.startActivity(Intent(context, AccountActivity::class.java))
-        }
-
         val popup = PopupWindow(root, dp(290), ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
             setBackgroundDrawable(rounded(Color.TRANSPARENT, 22))
             elevation = dp(12).toFloat()
             isOutsideTouchable = true
         }
+
+        addItem(root, "⌂", "Home", accent) {
+            popup.dismiss()
+            if (context !is MainActivity) launchActivity(Intent(context, MainActivity::class.java))
+        }
+        addItem(root, "⚙", "Settings", accent) {
+            popup.dismiss()
+            launchActivity(Intent(context, SettingsActivity::class.java))
+        }
+        addItem(root, "◐", "Theme colour", accent) {
+            popup.dismiss()
+            launchActivity(Intent(context, SettingsActivity::class.java).putExtra("open_theme", true))
+        }
+        addItem(root, "✉", "Feedback", accent) {
+            popup.dismiss()
+            launchActivity(Intent(context, FeedbackActivity::class.java))
+        }
+        addItem(root, "●", "Account", accent) {
+            popup.dismiss()
+            launchActivity(Intent(context, AccountActivity::class.java))
+        }
+
         popup.showAsDropDown(anchor, -dp(242), -dp(4))
     }
 
@@ -116,9 +128,7 @@ class MenuButton @JvmOverloads constructor(
             setPadding(dp(10), dp(4), dp(10), dp(4))
             isClickable = true
             isFocusable = true
-            setOnClickListener {
-                action()
-            }
+            setOnClickListener { action() }
             layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
                 bottomMargin = dp(2)
             }
@@ -149,9 +159,9 @@ class MenuButton @JvmOverloads constructor(
     }
 
     private fun parseColor(value: String?): Int = try {
-        Color.parseColor(value ?: "#BDA4FF")
+        Color.parseColor(value ?: "#3568EE")
     } catch (_: Exception) {
-        Color.parseColor("#BDA4FF")
+        Color.parseColor("#3568EE")
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
