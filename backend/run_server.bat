@@ -3,22 +3,29 @@ setlocal
 cd /d "%~dp0"
 where py >nul 2>nul
 if %errorlevel%==0 (set PY=py) else (set PY=python)
-set FIRST_RUN=0
 if not exist .venv (
-  set FIRST_RUN=1
   echo Creating Python virtual environment...
   %PY% -m venv .venv
+  if errorlevel 1 (
+    echo Failed to create virtual environment. Make sure Python 3 is installed.
+    pause
+    exit /b 1
+  )
 )
 call .venv\Scripts\activate.bat
 
-rem Always sync the server environment. Existing .venv folders may contain an
-rem incompatible "multipart" package, which breaks FastAPI File/Form uploads.
-python -m pip uninstall -y multipart >nul 2>&1
-python -m pip install -r requirements.txt --upgrade
+rem Only touch the network / pip when required packages are not already installed.
+rem This allows PhotoSync to start completely offline on local Wi-Fi or hotspots.
+python -c "import fastapi, uvicorn, qrcode; from multipart.multipart import parse_options_header" >nul 2>&1
 if errorlevel 1 (
-  echo Failed to install/sync dependencies.
-  pause
-  exit /b 1
+  echo Installing PHOTOSYNC dependencies ^(one-time setup; internet needed only if missing^)...
+  python -m pip uninstall -y multipart >nul 2>&1
+  python -m pip install -r requirements.txt
+  if errorlevel 1 (
+    echo Failed to install dependencies. Connect to the internet once to finish setup.
+    pause
+    exit /b 1
+  )
 )
 
 echo.
@@ -36,8 +43,7 @@ if %errorlevel%==0 (
 )
 
 echo.
-echo PHOTOSYNC server starting on port 8000...
-echo LAN access requires the PC and phone to be on the same reachable network.
+echo PHOTOSYNC server starting on port 8000 ^(offline LAN / hotspot ready^)...
 echo Keep this window open while using the app.
 python -m uvicorn main:app --host 0.0.0.0 --port 8000
 pause

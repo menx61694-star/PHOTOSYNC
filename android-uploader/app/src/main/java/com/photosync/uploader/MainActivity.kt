@@ -58,6 +58,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
     private val client = OkHttpClient.Builder()
+        .connectionPool(okhttp3.ConnectionPool(10, 5, TimeUnit.MINUTES))
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.MINUTES)
         .writeTimeout(5, TimeUnit.MINUTES)
@@ -864,6 +865,16 @@ class MainActivity : AppCompatActivity() {
                         "ping" -> {
                             webSocket.send("{\"type\":\"pong\"}")
                         }
+                        "text_message" -> {
+                            if (data.optString("sender") == "phone") return
+                            val msgText = data.optString("text", "")
+                            if (msgText.isNotBlank()) {
+                                runOnUiThread {
+                                    status.text = "New message: ${msgText.take(80)}"
+                                    Toast.makeText(this@MainActivity, "Message received from PC/Web", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                         "upload_progress" -> {
                             if (data.optString("source") != "web") return
                             val transferId = data.optString("transfer_id", data.optString("filename"))
@@ -1015,7 +1026,7 @@ class MainActivity : AppCompatActivity() {
                             saveAndConnect(discoveredUrl, existingPin)
                         } else {
                             status.text = "Found PC server at $discoveredUrl — enter the 6-digit PC PIN or scan QR"
-                            serverPinInput.requestFocus()
+                            showFoundServerPinDialog(discoveredUrl)
                         }
                     }
                 } else {
@@ -1023,6 +1034,39 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun showFoundServerPinDialog(serverUrl: String) {
+        val pinField = EditText(this).apply {
+            hint = "6-digit PC Server PIN"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+            setSingleLine(true)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("PC Server Found")
+            .setMessage("Found $serverUrl\n\nEnter the 6-digit PIN shown at the top of your PC dashboard (localhost), or tap Scan QR.")
+            .setView(pinField)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Scan QR") { _, _ ->
+                val options = ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("Scan the PhotoSync PC Server QR")
+                    .setBeepEnabled(true)
+                    .setOrientationLocked(false)
+                qrScanner.launch(options)
+            }
+            .setPositiveButton("Connect") { _, _ ->
+                val entered = pinField.text.toString().trim()
+                if (entered.length == 6 && entered.all(Char::isDigit)) {
+                    saveAndConnect(serverUrl, entered)
+                } else {
+                    status.text = "Enter the 6-digit PC Server PIN to connect"
+                    serverPinInput.requestFocus()
+                }
+            }
+            .show()
     }
 
     private fun displayName(uri: Uri): String {
@@ -1112,23 +1156,33 @@ class MainActivity : AppCompatActivity() {
 
         ioExecutor.execute {
             try {
+                val startMs = System.currentTimeMillis()
                 runOnUiThread { status.text = "Sending $originalName…" }
                 val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                var lastUiMs = 0L
                 val body = UriStreamRequestBody(contentResolver, uri, mime.toMediaType()) { sent, total ->
-                    val percent = if (total > 0L) ((sent * 100L) / total).toInt().coerceIn(0, 100) else 0
-                    handler.post {
-                        activeProgressRows[progressKey]
-                            ?.findViewWithTag<ProgressBar>("progress_bar")
-                            ?.progress = percent
+                    val now = System.currentTimeMillis()
+                    if (now - lastUiMs >= 150L || (total > 0L && sent >= total)) {
+                        lastUiMs = now
+                        val percent = if (total > 0L) ((sent * 100L) / total).toInt().coerceIn(0, 100) else 0
+                        val elapsedSec = ((now - startMs).coerceAtLeast(1L)) / 1000.0
+                        val speed = if (elapsedSec > 0.2) formatSize((sent / elapsedSec).toLong()) + "/s" else ""
+                        handler.post {
+                            activeProgressRows[progressKey]
+                                ?.findViewWithTag<ProgressBar>("progress_bar")
+                                ?.progress = percent
+                            if (speed.isNotBlank()) status.text = "Sending $originalName • $percent% ($speed)"
+                        }
                     }
                 }
-                val multipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("file", originalName, body)
-                    .addFormDataPart("source", "app")
-                    .addFormDataPart("device_id", deviceIdentity.id)
+                // Stream raw bytes directly to /upload-stream to bypass python-multipart
+                // temp-file buffering on the PC server (~2x faster on large files).
+                val encodedName = URLEncoder.encode(originalName, "UTF-8")
+                val encodedDevice = URLEncoder.encode(deviceIdentity.id, "UTF-8")
+                val request = requestBuilder("$serverUrl/upload-stream?source=app&filename=$encodedName&device_id=$encodedDevice")
+                    .header("Content-Type", mime)
+                    .post(body)
                     .build()
-                val request = requestBuilder("$serverUrl/upload").post(multipart).build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         val detail = response.body?.string().orEmpty().take(300)
@@ -1507,7 +1561,7 @@ class MainActivity : AppCompatActivity() {
                             contentResolver.openOutputStream(uri).use { output ->
                                 requireNotNull(output) { "Cannot open download" }
                                 body.byteStream().use { input ->
-                                    val buffer = ByteArray(64 * 1024)
+                                    val buffer = ByteArray(1024 * 1024)
                                     while (true) {
                                         val read = input.read(buffer)
                                         if (read <= 0) break
@@ -1538,7 +1592,7 @@ class MainActivity : AppCompatActivity() {
                         try {
                             FileOutputStream(dest).use { output ->
                                 body.byteStream().use { input ->
-                                    val buffer = ByteArray(64 * 1024)
+                                    val buffer = ByteArray(1024 * 1024)
                                     while (true) {
                                         val read = input.read(buffer)
                                         if (read <= 0) break
@@ -1576,10 +1630,8 @@ class MainActivity : AppCompatActivity() {
         private val mediaType: MediaType,
         private val onProgress: (Long, Long) -> Unit
     ) : RequestBody() {
-        override fun contentType(): MediaType = mediaType
-
-        override fun contentLength(): Long {
-            return try {
+        private val cachedLength: Long by lazy {
+            try {
                 resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
                     if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it >= 0L } ?: -1L else -1L
                 } ?: -1L
@@ -1588,12 +1640,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        override fun contentType(): MediaType = mediaType
+
+        override fun contentLength(): Long = cachedLength
+
         override fun writeTo(sink: BufferedSink) {
-            val total = contentLength()
+            val total = cachedLength
             var written = 0L
             resolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "Unable to open file" }
-                val buffer = ByteArray(256 * 1024)
+                val buffer = ByteArray(1024 * 1024)
                 var nextProgress = 0L
                 while (true) {
                     val read = input.read(buffer)
@@ -1602,7 +1658,7 @@ class MainActivity : AppCompatActivity() {
                     written += read
                     if (written >= nextProgress || (total > 0L && written >= total)) {
                         onProgress(written, total)
-                        nextProgress = written + 1024L * 1024L
+                        nextProgress = written + 512L * 1024L
                     }
                 }
                 if (total > 0L && written != total) {

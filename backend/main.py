@@ -11,7 +11,8 @@ import qrcode
 from qrcode.image.svg import SvgPathImage
 from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
+import mimetypes
 from static_mount import mount_dashboard
 from pin_auth import (
     install as install_pin_auth,
@@ -384,7 +385,55 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+def _private_ip_rank(ip_str: str):
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return 99
+    if ip.version != 4 or ip.is_loopback or ip.is_link_local or ip.is_multicast:
+        return 99
+    if ip_str.startswith('192.168.'):
+        return 0
+    if ip_str.startswith('10.'):
+        return 1
+    if ip.is_private:
+        return 2
+    return 99
+
+
+def _offline_local_ipv4_candidates():
+    import subprocess
+    candidates = []
+    # Linux: ip -4 -o addr show (works completely offline with no default route)
+    try:
+        out = subprocess.check_output(['ip', '-4', '-o', 'addr', 'show'], stderr=subprocess.DEVNULL, text=True, timeout=2)
+        for line in out.splitlines():
+            m = re.search(r'\binet\s+(\d+\.\d+\.\d+\.\d+)/', line)
+            if m:
+                candidates.append(m.group(1))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    # macOS / BSD fallback: ifconfig
+    if not candidates:
+        try:
+            out = subprocess.check_output(['ifconfig'], stderr=subprocess.DEVNULL, text=True, timeout=2)
+            for m in re.finditer(r'\binet\s+(\d+\.\d+\.\d+\.\d+)\b', out):
+                candidates.append(m.group(1))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    # Cross-platform hostname lookup (Windows returns all LAN adapter IPv4s here)
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidates.append(info[4][0])
+    except OSError:
+        pass
+    # Deduplicate and rank private LAN subnets first (192.168.* > 10.* > 172.16-31.*)
+    ranked = sorted(set(candidates), key=lambda ip: (_private_ip_rank(ip), ip))
+    return [ip for ip in ranked if _private_ip_rank(ip) < 99]
+
+
 def _lan_ipv4():
+    # 1. Prefer the interface that can reach a connected phone directly (offline-safe).
     for device_id in manager.devices():
         phone_ip = manager.ip_for_device(device_id)
         try:
@@ -393,32 +442,31 @@ def _lan_ipv4():
             try:
                 probe.connect((phone_ip, 18000))
                 local_ip = probe.getsockname()[0]
-                if local_ip and not local_ip.startswith('127.'):
+                if local_ip and _private_ip_rank(local_ip) < 99:
                     return local_ip
             finally:
                 probe.close()
         except (OSError, ValueError):
             continue
 
-    try:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            probe.connect(('8.8.8.8', 80))
-            ip = probe.getsockname()[0]
-            if ip and not ip.startswith('127.'):
-                return ip
-        finally:
-            probe.close()
-    except OSError:
-        pass
+    # 2. Enumerate local LAN / hotspot interfaces offline (no internet needed).
+    offline = _offline_local_ipv4_candidates()
+    if offline:
+        return offline[0]
 
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ip = info[4][0]
-            if ip and not ip.startswith('127.'):
-                return ip
-    except OSError:
-        pass
+    # 3. Last-resort route probes (UDP connect does not send packets).
+    for target in ('192.168.0.1', '10.0.0.1', '8.8.8.8'):
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                probe.connect((target, 80))
+                ip = probe.getsockname()[0]
+                if ip and not ip.startswith('127.'):
+                    return ip
+            finally:
+                probe.close()
+        except OSError:
+            continue
     return '127.0.0.1'
 
 
@@ -664,6 +712,69 @@ def web_client_files(request: Request, web_client_id: str, kind: str = 'sent'):
     return read_json(web_history_path(cid, kind), [])
 
 
+DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+UPLOAD_BUFFER_SIZE = 4 * 1024 * 1024
+PROGRESS_INTERVAL_SECONDS = 0.15
+
+
+def _fast_file_response(path: Path, request: Request, download_name: str | None = None):
+    stat = path.stat()
+    file_size = stat.st_size
+    media_type = mimetypes.guess_type(path.name)[0] or 'application/octet-stream'
+    headers = {'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache'}
+    if download_name:
+        safe_dl = download_name.replace('"', '_')
+        headers['Content-Disposition'] = f'attachment; filename="{safe_dl}"'
+
+    range_header = request.headers.get('range', '')
+    if range_header.startswith('bytes=') and file_size > 0:
+        spec = range_header[6:].split(',', 1)[0].strip()
+        if '-' in spec:
+            start_s, end_s = spec.split('-', 1)
+            start_s = start_s.strip()
+            end_s = end_s.strip()
+            try:
+                if not start_s:
+                    suffix = int(end_s)
+                    start = max(0, file_size - suffix)
+                    end = file_size - 1
+                else:
+                    start = int(start_s)
+                    end = min(file_size - 1, int(end_s)) if end_s else file_size - 1
+            except ValueError:
+                raise HTTPException(416, 'Invalid Range header')
+            if start < 0 or start >= file_size or end < start:
+                return Response(status_code=416, headers={'Content-Range': f'bytes */{file_size}'})
+            length = end - start + 1
+            headers['Content-Range'] = f'bytes {start}-{end}/{file_size}'
+            headers['Content-Length'] = str(length)
+
+            def _iter_range():
+                with path.open('rb') as f:
+                    f.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        data = f.read(min(DOWNLOAD_CHUNK_SIZE, remaining))
+                        if not data:
+                            break
+                        remaining -= len(data)
+                        yield data
+
+            return StreamingResponse(_iter_range(), status_code=206, media_type=media_type, headers=headers)
+
+    headers['Content-Length'] = str(file_size)
+
+    def _iter_full():
+        with path.open('rb') as f:
+            while True:
+                data = f.read(DOWNLOAD_CHUNK_SIZE)
+                if not data:
+                    break
+                yield data
+
+    return StreamingResponse(_iter_full(), status_code=200, media_type=media_type, headers=headers)
+
+
 @app.get('/web-client/file/{web_client_id}/{device_id}/{source}/{filename}')
 def web_client_file(request: Request, web_client_id: str, device_id: str, source: str, filename: str):
     cid = safe_device_id(web_client_id)
@@ -691,7 +802,7 @@ def web_client_file(request: Request, web_client_id: str, device_id: str, source
     path = (uploads if source == 'app' else downloads) / filename
     if not path.is_file():
         raise HTTPException(404, 'Not found')
-    return FileResponse(path)
+    return _fast_file_response(path, request)
 
 
 @app.get('/files')
@@ -734,7 +845,88 @@ def get_file(request: Request, device_id: str, source: str, filename: str):
     path = (uploads if source == 'app' else downloads) / filename
     if not path.is_file():
         raise HTTPException(404, 'Not found')
-    return FileResponse(path)
+    return _fast_file_response(path, request)
+
+
+def _messages_path(device_id: str) -> Path:
+    d = DEVICES_DIR / safe_device_id(device_id)
+    d.mkdir(parents=True, exist_ok=True)
+    return d / 'messages.json'
+
+
+def _authorized_message_device(request: Request, supplied_device_id: str = ''):
+    if getattr(request.state, 'photosync_app_authenticated', False):
+        auth_dev = safe_device_id(getattr(request.state, 'photosync_app_device_id', ''))
+        req_dev = safe_device_id(supplied_device_id)
+        if req_dev and req_dev != auth_dev:
+            raise HTTPException(403, 'device_id does not match authenticated device')
+        return auth_dev, 'phone'
+    token = _request_session(request)
+    dev = session_device(token)
+    if not dev or not valid_session(token, dev):
+        raise HTTPException(401, 'PIN pairing required')
+    req_dev = safe_device_id(supplied_device_id)
+    if req_dev and req_dev != dev:
+        raise HTTPException(403, 'Session is not paired with that device')
+    return dev, 'web'
+
+
+@app.get('/api/messages')
+def list_messages(request: Request, device_id: str = ''):
+    dev, _role = _authorized_message_device(request, device_id)
+    messages = read_json(_messages_path(dev), [])
+    return messages if isinstance(messages, list) else []
+
+
+@app.post('/api/messages')
+async def post_message(request: Request):
+    content_type = (request.headers.get('content-type') or '').lower()
+    text = ''
+    supplied_device = ''
+    if 'application/json' in content_type:
+        body = await request.json()
+        text = str(body.get('text', '') or '')
+        supplied_device = str(body.get('device_id', '') or '')
+    elif 'text/plain' in content_type:
+        raw = await request.body()
+        text = raw.decode('utf-8', errors='replace')
+        supplied_device = request.query_params.get('device_id', '')
+    else:
+        form = await request.form()
+        text = str(form.get('text', '') or '')
+        supplied_device = str(form.get('device_id', '') or '')
+    text = text.strip()
+    if not text:
+        raise HTTPException(400, 'Message text cannot be empty')
+    if len(text) > 100_000:
+        raise HTTPException(413, 'Message text is limited to 100 KB')
+    dev, sender = _authorized_message_device(request, supplied_device)
+    entry = {
+        'id': uuid4().hex,
+        'text': text,
+        'sender': sender,
+        'device_id': dev,
+        'created_at': datetime.now(timezone.utc).isoformat(),
+    }
+    with _json_lock:
+        path = _messages_path(dev)
+        messages = read_json(path, [])
+        if not isinstance(messages, list):
+            messages = []
+        messages = [entry] + messages[:199]
+        write_json(path, messages)
+    try:
+        await manager.send_to_device(dev, {'type': 'text_message', **entry})
+    except Exception:
+        logger.warning("Message saved but WebSocket broadcast failed for device %s", dev, exc_info=True)
+    return entry
+
+
+@app.delete('/api/messages')
+def clear_messages(request: Request, device_id: str = ''):
+    dev, _role = _authorized_message_device(request, device_id)
+    write_json(_messages_path(dev), [])
+    return {'ok': True}
 
 
 @app.websocket('/ws')
@@ -781,11 +973,34 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 @app.post('/upload-stream')
-async def upload_stream(request: Request, source: str = 'app', filename: str = 'file', device_id: str = ''):
-    source = source if source in {'app', 'received'} else 'app'
-    owner = request_owner_id(request, device_id)
+async def upload_stream(
+    request: Request,
+    source: str = 'app',
+    filename: str = 'file',
+    device_id: str = '',
+    web_client_id: str = '',
+):
+    raw_source = (source or 'app').strip().lower()
+    is_web_stream = raw_source == 'web' or bool((web_client_id or request.headers.get('X-PhotoSync-Web-Client-ID', '')).strip())
+    if is_web_stream:
+        cid_input = (web_client_id or request.headers.get('X-PhotoSync-Web-Client-ID', '')).strip()
+        cid, paired_device, _meta, _token = _require_web_client_owner(request, cid_input, require_paired=True)
+        requested_device = safe_device_id(device_id)
+        if requested_device and requested_device != paired_device:
+            raise HTTPException(403, 'Web client is not paired with the selected phone')
+        owner = requested_device or paired_device
+        if owner not in manager.devices():
+            raise HTTPException(409, f'Phone {owner} is not connected')
+        stored_source = 'received'
+        notify_source = 'web'
+    else:
+        cid = ''
+        stored_source = 'app' if raw_source == 'app' else 'received'
+        notify_source = stored_source
+        owner = request_owner_id(request, device_id)
+
     uploads, downloads = device_dirs(owner)
-    folder = uploads if source == 'app' else downloads
+    folder = uploads if stored_source == 'app' else downloads
     original = safe_name(filename)
     transfer_id = uuid4().hex
     content_length = request.headers.get('content-length')
@@ -796,36 +1011,47 @@ async def upload_stream(request: Request, source: str = 'app', filename: str = '
     if total < 0:
         raise HTTPException(400, 'Invalid Content-Length')
 
-    destination = folder / f'{transfer_id}__{source}__{owner}__{original}'
+    destination = folder / f'{transfer_id}__{stored_source}__{owner}__{original}'
     received = 0
-    last = -1
+    last_percent = -2
+    last_emit = 0.0
+    write_buf = bytearray()
     try:
-        with destination.open('wb') as output:
+        with destination.open('wb', buffering=UPLOAD_BUFFER_SIZE) as output:
             async for chunk in request.stream():
                 if not chunk:
                     continue
-                await asyncio.to_thread(output.write, chunk)
                 received += len(chunk)
                 if total > 0 and received > total:
                     raise HTTPException(400, 'Request body is larger than declared Content-Length')
-                if total > 0:
+                write_buf.extend(chunk)
+                if len(write_buf) >= UPLOAD_BUFFER_SIZE:
+                    payload = bytes(write_buf)
+                    write_buf.clear()
+                    await asyncio.to_thread(output.write, payload)
+                if total > 0 and stored_source != 'app':
                     percent = min(100, int(received * 100 / total))
-                    if percent != last:
-                        last = percent
-                        if source != 'app':
-                            try:
-                                await manager.send_to_device(owner, {
-                                    'type': 'upload_progress',
-                                    'transfer_id': transfer_id,
-                                    'source': source,
-                                    'device_id': owner,
-                                    'filename': original,
-                                    'received': received,
-                                    'total': total,
-                                    'percent': percent,
-                                })
-                            except Exception:
-                                logger.warning("Could not send upload progress to device %s", owner, exc_info=True)
+                    now = time.monotonic()
+                    if (percent >= last_percent + 2 and now - last_emit >= PROGRESS_INTERVAL_SECONDS) or percent == 100:
+                        last_percent = percent
+                        last_emit = now
+                        try:
+                            await manager.send_to_device(owner, {
+                                'type': 'upload_progress',
+                                'transfer_id': transfer_id,
+                                'source': notify_source,
+                                'device_id': owner,
+                                'filename': original,
+                                'received': received,
+                                'total': total,
+                                'percent': percent,
+                            })
+                        except Exception:
+                            logger.warning("Could not send upload progress to device %s", owner, exc_info=True)
+            if write_buf:
+                payload = bytes(write_buf)
+                write_buf.clear()
+                await asyncio.to_thread(output.write, payload)
             if received <= 0:
                 raise HTTPException(400, 'Empty upload')
             if total > 0 and received != total:
@@ -835,11 +1061,11 @@ async def upload_stream(request: Request, source: str = 'app', filename: str = '
             destination.unlink(missing_ok=True)
         except Exception:
             pass
-        if source != 'app':
+        if stored_source != 'app':
             await manager.send_to_device(owner, {
                 'type': 'upload_failed',
                 'transfer_id': transfer_id,
-                'source': source,
+                'source': notify_source,
                 'device_id': owner,
                 'filename': original,
                 'error': str(exc.detail),
@@ -850,21 +1076,41 @@ async def upload_stream(request: Request, source: str = 'app', filename: str = '
             destination.unlink(missing_ok=True)
         except Exception:
             pass
-        if source != 'app':
+        if stored_source != 'app':
             await manager.send_to_device(owner, {
                 'type': 'upload_failed',
                 'transfer_id': transfer_id,
-                'source': source,
+                'source': notify_source,
                 'device_id': owner,
                 'filename': original,
                 'error': str(exc),
             })
         raise HTTPException(500, f'Stream upload failed: {exc}')
 
-    info = file_info(destination, source, owner)
+    info = file_info(destination, stored_source, owner)
     info['content_type'] = request.headers.get('content-type', 'application/octet-stream')
     info['transfer_id'] = transfer_id
-    if source != 'app':
+    if is_web_stream:
+        entry = dict(info)
+        entry['source'] = 'web'
+        entry['url'] = f'/web-client/file/{cid}/{owner}/web/{destination.name}'
+        entry['device_id'] = owner
+        try:
+            add_web_history(cid, 'sent', entry)
+        except Exception as exc:
+            try:
+                destination.unlink(missing_ok=True)
+            except OSError:
+                pass
+            logger.exception("Could not persist web stream upload history")
+            raise HTTPException(500, f"Could not save transfer history: {type(exc).__name__}") from exc
+        try:
+            await manager.send_to_device(owner, {'type': 'file_uploaded', **info})
+        except Exception:
+            logger.warning("Web stream upload completed but notification failed for device %s", owner, exc_info=True)
+        return entry
+
+    if stored_source != 'app':
         try:
             await manager.send_to_device(owner, {'type': 'file_uploaded', **info})
         except Exception:
@@ -900,11 +1146,12 @@ async def upload_file(
         total = int(file.size or 0)
         destination = downloads / f'{transfer_id}__received__{did}__{original}'
         received = 0
-        last = -1
+        last_percent = -2
+        last_emit = 0.0
         try:
-            with destination.open('wb') as output:
+            with destination.open('wb', buffering=UPLOAD_BUFFER_SIZE) as output:
                 while True:
-                    chunk = await file.read(1024 * 1024)
+                    chunk = await file.read(UPLOAD_BUFFER_SIZE)
                     if not chunk:
                         break
                     await asyncio.to_thread(output.write, chunk)
@@ -912,8 +1159,10 @@ async def upload_file(
                     if total and received > total:
                         raise HTTPException(400, 'Request body is larger than declared file size')
                     percent = min(100, int(received * 100 / total)) if total else 0
-                    if percent != last:
-                        last = percent
+                    now = time.monotonic()
+                    if (percent >= last_percent + 2 and now - last_emit >= PROGRESS_INTERVAL_SECONDS) or percent == 100:
+                        last_percent = percent
+                        last_emit = now
                         try:
                             await manager.send_to_device(did, {
                                 'type': 'upload_progress',

@@ -59,6 +59,8 @@ class LocalWebServer(private val context: Context, private val port: Int) {
     private val root = File(context.filesDir, "photosync_local_server")
     private val uploads = File(root, "uploads")
     private val downloads = File(root, "downloads")
+    private val messagesFile = File(root, "messages.json")
+    private val messagesLock = Any()
 
     init {
         uploads.mkdirs()
@@ -237,9 +239,10 @@ class LocalWebServer(private val context: Context, private val port: Int) {
         socket.use {
             try {
                 it.soTimeout = 5 * 60 * 1000
-                it.receiveBufferSize = 1024 * 1024
-                it.sendBufferSize = 1024 * 1024
-                val input = BufferedInputStream(it.getInputStream(), 64 * 1024)
+                it.tcpNoDelay = true
+                it.receiveBufferSize = 2 * 1024 * 1024
+                it.sendBufferSize = 2 * 1024 * 1024
+                val input = BufferedInputStream(it.getInputStream(), 1024 * 1024)
                 val request = try {
                     readLine(input)
                 } catch (_: IllegalArgumentException) {
@@ -295,7 +298,10 @@ class LocalWebServer(private val context: Context, private val port: Int) {
                     path == "/files" && method == "GET" -> files(query["source"])
                     path.startsWith("/files/") && method == "GET" -> file(path, query["download"] == "1", headers["range"])
                     path == "/upload" && method == "POST" -> upload(input, headers, query)
-                    path == "/text" && method == "POST" -> receiveText(input, headers)
+                    path == "/api/messages" && method == "GET" -> json(readMessagesArray().toString())
+                    path == "/api/messages" && method == "POST" -> postMessage(input, headers, if (appTrusted) "phone" else "web")
+                    path == "/api/messages" && method == "DELETE" -> clearMessagesResponse()
+                    path == "/text" && method == "POST" -> receiveText(input, headers, if (appTrusted) "phone" else "web")
                     path == "/api/info" -> info()
                     path == "/api/qr" && method == "GET" -> qr()
                     else -> Response("404 Not Found", "text/plain; charset=utf-8", "Not found")
@@ -352,7 +358,7 @@ class LocalWebServer(private val context: Context, private val port: Int) {
                     RandomAccessFile(file, "r").use { raf ->
                         raf.seek(response.rangeStart)
                         var remaining = response.rangeLength
-                        val buffer = ByteArray(256 * 1024)
+                        val buffer = ByteArray(1024 * 1024)
                         while (remaining > 0L) {
                             val toRead = minOf(buffer.size.toLong(), remaining).toInt()
                             val read = raf.read(buffer, 0, toRead)
@@ -363,7 +369,7 @@ class LocalWebServer(private val context: Context, private val port: Int) {
                     }
                 } else {
                     file.inputStream().use { input ->
-                        val buffer = ByteArray(256 * 1024)
+                        val buffer = ByteArray(1024 * 1024)
                         while (true) {
                             val read = input.read(buffer)
                             if (read <= 0) break
@@ -742,7 +748,7 @@ class LocalWebServer(private val context: Context, private val port: Int) {
         val target = uniqueTarget(dir, name)
         var total = 0L
         target.outputStream().use { out ->
-            val buffer = ByteArray(256 * 1024)
+            val buffer = ByteArray(1024 * 1024)
             while (total < length) {
                 val read = input.read(buffer, 0, minOf(buffer.size.toLong(), length - total).toInt())
                 if (read <= 0) break
@@ -777,7 +783,7 @@ class LocalWebServer(private val context: Context, private val port: Int) {
             resolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "Unable to open file" }
                 target.outputStream().use { out ->
-                    val buffer = ByteArray(256 * 1024)
+                    val buffer = ByteArray(1024 * 1024)
                     var nextProgress = 0L
                     while (true) {
                         val read = input.read(buffer)
@@ -801,11 +807,47 @@ class LocalWebServer(private val context: Context, private val port: Int) {
         }
     }
 
-    private fun receiveText(input: InputStream, headers: Map<String, String>): Response {
+    private fun readMessagesArray(): JSONArray {
+        synchronized(messagesLock) {
+            return try {
+                if (!messagesFile.isFile) JSONArray()
+                else JSONArray(messagesFile.readText(Charsets.UTF_8).ifBlank { "[]" })
+            } catch (_: Exception) {
+                JSONArray()
+            }
+        }
+    }
+
+    private fun appendMessage(text: String, sender: String): JSONObject {
+        val entry = JSONObject().apply {
+            put("id", generateToken().take(16))
+            put("text", text)
+            put("sender", if (sender == "phone") "phone" else "web")
+            put("created_at", System.currentTimeMillis())
+        }
+        synchronized(messagesLock) {
+            val current = readMessagesArray()
+            val updated = JSONArray()
+            updated.put(entry)
+            val limit = minOf(current.length(), 199)
+            for (i in 0 until limit) updated.put(current.get(i))
+            messagesFile.writeText(updated.toString(), Charsets.UTF_8)
+        }
+        return entry
+    }
+
+    private fun clearMessagesResponse(): Response {
+        synchronized(messagesLock) {
+            try { messagesFile.writeText("[]", Charsets.UTF_8) } catch (_: Exception) {}
+        }
+        return json("{\"ok\":true}")
+    }
+
+    private fun readBodyText(input: InputStream, headers: Map<String, String>): Pair<String?, Response?> {
         val length = headers["content-length"]?.toLongOrNull()
-            ?: return json("{\"detail\":\"Content-Length required\"}", "411 Length Required")
-        if (length <= 0L) return json("{\"detail\":\"Empty text\"}", "400 Bad Request")
-        if (length > 1024L * 1024L) return json("{\"detail\":\"Text is limited to 1 MB\"}", "413 Payload Too Large")
+            ?: return null to json("{\"detail\":\"Content-Length required\"}", "411 Length Required")
+        if (length <= 0L) return null to json("{\"detail\":\"Empty text\"}", "400 Bad Request")
+        if (length > 1024L * 1024L) return null to json("{\"detail\":\"Message is limited to 1 MB\"}", "413 Payload Too Large")
         val bytes = ByteArray(length.toInt())
         var offset = 0
         while (offset < bytes.size) {
@@ -813,12 +855,29 @@ class LocalWebServer(private val context: Context, private val port: Int) {
             if (read <= 0) break
             offset += read
         }
-        if (offset != bytes.size) return json("{\"detail\":\"Incomplete text\"}", "400 Bad Request")
-        val text = String(bytes, Charsets.UTF_8)
-        if (text.isBlank()) return json("{\"detail\":\"Empty text\"}", "400 Bad Request")
-        val target = File(downloads, "text_${System.currentTimeMillis()}.txt")
-        target.writeText(text, Charsets.UTF_8)
-        return json(fileJson(target, "received").toString())
+        if (offset != bytes.size) return null to json("{\"detail\":\"Incomplete text\"}", "400 Bad Request")
+        return String(bytes, Charsets.UTF_8) to null
+    }
+
+    private fun postMessage(input: InputStream, headers: Map<String, String>, defaultSender: String): Response {
+        val (raw, err) = readBodyText(input, headers)
+        if (err != null) return err
+        val bodyStr = raw.orEmpty()
+        val contentType = headers["content-type"].orEmpty().lowercase()
+        val text = if (contentType.contains("application/json")) {
+            try { JSONObject(bodyStr).optString("text", "") } catch (_: Exception) { bodyStr }
+        } else bodyStr
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return json("{\"detail\":\"Empty message\"}", "400 Bad Request")
+        return json(appendMessage(trimmed, defaultSender).toString())
+    }
+
+    private fun receiveText(input: InputStream, headers: Map<String, String>, sender: String): Response {
+        val (raw, err) = readBodyText(input, headers)
+        if (err != null) return err
+        val trimmed = raw.orEmpty().trim()
+        if (trimmed.isBlank()) return json("{\"detail\":\"Empty text\"}", "400 Bad Request")
+        return json(appendMessage(trimmed, sender).toString())
     }
 
     private fun webClientsResponse(): Response {
@@ -892,7 +951,7 @@ class LocalWebServer(private val context: Context, private val port: Int) {
 <div id=uploadQueue class=queue></div>
 <section class=cols><div class=panel><div class=head><h2>Connected Phone</h2><span class=count>This Device</span></div><div class=empty><b>This Android phone is running the local server.</b><br><span class=tag>$address</span></div></div><div class=panel><div class=head><h2>Web Clients</h2><span class=count id=clientCount>0 clients</span></div><div id=clients class=empty>Loading connected browsers…</div></div></section>
 <section class=cols style="margin-top:14px"><div class=panel><div class=head><h2>Sent Files</h2><span class=count>From Phone</span></div><div id=sent class=files></div></div><div class=panel><div class=head><h2>Received Files</h2><span class=count>From Web</span></div><div id=received class=files></div></div></section>
-<section class="panel text" id=textPanel><div class=head><h2>Text / Clipboard Sync</h2></div><textarea id=textInput rows=1 maxlength=1048576 placeholder="Type or paste text here…"></textarea><div class=row><button class="btn alt" id=paste>Paste</button><button class=btn id=sendText>Send Text</button><button class="btn alt" id=receiveText>Receive</button><button class="btn danger" id=clearText>Clear</button><span id=textMsg class=tag></span></div><div id=textReceived class=tag style="margin-top:10px"></div></section>
+<section class="panel text" id=textPanel><div class=head><h2>Text / Clipboard Chat</h2><button class="btn danger" id=clearMsgs style="padding:6px 10px;font-size:11px">Clear Chat</button></div><textarea id=textInput rows=1 maxlength=1048576 placeholder="Type or paste a message (Ctrl+Enter to send)…"></textarea><div class=row><button class="btn alt" id=paste>Paste</button><button class=btn id=sendText>Send Message</button><button class="btn alt" id=receiveText>Refresh</button><button class="btn danger" id=clearText>Clear Input</button><span id=textMsg class=tag></span></div><div id=messagesList style="display:grid;gap:8px;margin-top:12px;max-height:300px;overflow:auto"></div></section>
 <input id=pick type=file multiple hidden></main></div>
 <div id=modal class="modal hidden"><div class=modalTop><button class=btn id=zo>−</button><button class=btn id=zr>100%</button><button class=btn id=zi>+</button><a class=btn id=dl download>Download</a><button class="btn danger" id=cl>Close</button></div><div id=view class=viewer></div></div>
 <script>
@@ -1080,11 +1139,12 @@ el('pick').onchange=()=>{
     row.textContent='Uploading '+f.name+'… 0%';
     el('uploadQueue').prepend(row);
     let x=new XMLHttpRequest();
+    const t0=performance.now();
     x.open('POST','/upload?source=web&filename='+encodeURIComponent(f.name));
     x.withCredentials=true;
-    x.upload.onprogress=e=>{if(e.lengthComputable)row.textContent='Uploading '+f.name+'… '+Math.round(e.loaded*100/e.total)+'%'};
+    x.upload.onprogress=e=>{if(e.lengthComputable){const sec=(performance.now()-t0)/1000;const spd=sec>0.2?' • '+formatBytes(e.loaded/sec)+'/s':'';row.textContent='Uploading '+f.name+'… '+Math.round(e.loaded*100/e.total)+'%'+spd}};
     x.onload=()=>{
-      if(x.status>=200&&x.status<300){ok++;row.textContent='Sent '+f.name+' ✓';setTimeout(()=>row.remove(),2000)}
+      if(x.status>=200&&x.status<300){const sec=(performance.now()-t0)/1000;const spd=sec>0.1?' ('+formatBytes(f.size/sec)+'/s)':'';ok++;row.textContent='Sent '+f.name+' ✓'+spd;setTimeout(()=>row.remove(),2500)}
       else{failed++;row.textContent='Failed '+f.name+' (HTTP '+x.status+')'}
       pending--;if(pending===0){lastReceivedSig='';load()}
     };
@@ -1092,12 +1152,49 @@ el('pick').onchange=()=>{
     x.send(f);
   });
 };
+let lastMsgsSig='';
+async function loadMsgs(){
+  try{
+    const r=await fetch('/api/messages?x='+Date.now(),{cache:'no-store',credentials:'include'});
+    if(!r.ok)return;
+    const list=await r.json();
+    const sig=JSON.stringify(list);
+    if(sig===lastMsgsSig)return;
+    lastMsgsSig=sig;
+    const box=el('messagesList');
+    if(!list.length){box.innerHTML='<div class=empty style="min-height:70px">No messages yet.</div>';return}
+    box.innerHTML='';
+    list.forEach(m=>{
+      const card=document.createElement('div');
+      card.style.cssText='border:1px solid #243854;border-left:3px solid '+(m.sender==='phone'?'#1ee39a':'#5b8dff')+';background:#0f1c2d;border-radius:10px;padding:10px';
+      const head=document.createElement('div');
+      head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;font-size:11px;color:#8fa5c5';
+      head.innerHTML='<b>'+(m.sender==='phone'?'From Phone':'From Browser')+'</b><span>'+esc(m.created_at?new Date(m.created_at).toLocaleTimeString():'')+'</span>';
+      const cb=document.createElement('button');
+      cb.className='btn alt';cb.style.cssText='padding:3px 9px;font-size:11px';cb.textContent='Copy';
+      cb.onclick=()=>copyText(m.text||'');
+      head.appendChild(cb);
+      const body=document.createElement('div');
+      body.style.cssText='white-space:pre-wrap;word-break:break-word;font-size:13px';
+      body.textContent=m.text||'';
+      card.appendChild(head);card.appendChild(body);box.appendChild(card);
+    });
+  }catch(_){}
+}
+setInterval(()=>{if(!el('app').classList.contains('hidden'))loadMsgs()},3000);
 function autoText(){let e=el('textInput');e.style.height='auto';e.style.height=Math.min(e.scrollHeight,210)+'px';e.style.overflowY=e.scrollHeight>210?'auto':'hidden'}
 el('textInput').oninput=autoText;
+el('textInput').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();el('sendText').click()}};
 el('paste').onclick=async()=>{try{el('textInput').value=await navigator.clipboard.readText();autoText();el('textMsg').textContent='Pasted ✓'}catch(e){el('textMsg').textContent='Clipboard API unavailable on plain HTTP — press Ctrl+V'}};
 el('clearText').onclick=()=>{el('textInput').value='';autoText();el('textMsg').textContent=''};
-el('sendText').onclick=async()=>{let t=el('textInput').value;if(!t.trim())return;let r=await fetch('/text',{method:'POST',headers:{'Content-Type':'text/plain; charset=utf-8'},credentials:'include',body:t});el('textMsg').textContent=r.ok?'Sent to phone ✓':'Send failed (HTTP '+r.status+')';if(r.ok){el('textInput').value='';autoText();lastReceivedSig='';load()}};
-el('receiveText').onclick=async()=>{let a=await (await fetch('/files?source=received&x='+Date.now(),{credentials:'include'})).json();let t=a.filter(x=>(x.filename||'').toLowerCase().endsWith('.txt'));el('textReceived').innerHTML=t.length?t.map(x=>'<a href="'+esc(x.url)+'" download style="color:#70b7ff">'+esc(x.filename)+'</a>').join('<br>'):'No received text yet'};
+el('sendText').onclick=async()=>{
+  let t=el('textInput').value.trim();if(!t)return;
+  let r=await fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify({text:t,sender:'web'})});
+  el('textMsg').textContent=r.ok?'Sent ✓':'Send failed (HTTP '+r.status+')';
+  if(r.ok){el('textInput').value='';autoText();lastMsgsSig='';loadMsgs()}
+};
+el('receiveText').onclick=()=>{lastMsgsSig='';loadMsgs()};
+el('clearMsgs').onclick=async()=>{await fetch('/api/messages',{method:'DELETE',credentials:'include'});lastMsgsSig='';loadMsgs()};
 function closeModal(){el('modal').classList.add('hidden');el('view').innerHTML='';el('dl').classList.remove('hidden')}
 el('cl').onclick=closeModal;
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});

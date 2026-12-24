@@ -125,18 +125,20 @@ function upload(file){
   row.innerHTML='<b>'+esc(file.name)+'</b><div class=progress><i></i></div><span>0%</span> <button class="btn danger">Cancel</button>';
   uploadQueue.prepend(row);
   const bar=row.querySelector('i'),label=row.querySelector('span'),cancel=row.querySelector('button');
+  const url=api('/upload-stream?source=web&filename='+encodeURIComponent(file.name)+'&device_id='+encodeURIComponent(pairedDevice)+'&web_client_id='+encodeURIComponent(webClientId));
   const req=new XMLHttpRequest();
-  req.open('POST',api('/upload'));
+  const startTs=performance.now();
+  req.open('POST',url);
   req.withCredentials=true;
+  req.setRequestHeader('Content-Type',file.type||'application/octet-stream');
+  req.setRequestHeader('X-PhotoSync-Web-Client-ID',webClientId);
   if(sessionToken)req.setRequestHeader('X-PhotoSync-Session',sessionToken);
-  req.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);bar.style.width=p+'%';label.textContent=p+'% • '+fmt(e.loaded)+' / '+fmt(e.total)}};
-  req.onload=()=>{if(req.status>=200&&req.status<300){label.textContent='Sent ✓';bar.style.width='100%';lastSentSig='';load()}else{let m=req.responseText;try{m=JSON.parse(m).detail||m}catch(_){}label.textContent='Failed: '+m}};
+  req.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);const sec=(performance.now()-startTs)/1000;const spd=sec>0.2?fmt(e.loaded/sec)+'/s':'';bar.style.width=p+'%';label.textContent=p+'% • '+fmt(e.loaded)+' / '+fmt(e.total)+(spd?' • '+spd:'')}};
+  req.onload=()=>{if(req.status>=200&&req.status<300){const sec=(performance.now()-startTs)/1000;const spd=sec>0.1?' ('+fmt(file.size/sec)+'/s)':'';label.textContent='Sent ✓'+spd;bar.style.width='100%';lastSentSig='';load()}else{let m=req.responseText;try{m=JSON.parse(m).detail||m}catch(_){}label.textContent='Failed: '+m}};
   req.onerror=()=>label.textContent='Network error';
   req.onabort=()=>label.textContent='Cancelled';
   cancel.onclick=()=>req.abort();
-  const fd=new FormData();
-  fd.append('file',file);fd.append('source','web');fd.append('web_client_id',webClientId);fd.append('target_device_id',pairedDevice);
-  req.send(fd);
+  req.send(file);
 }
 (async()=>{if(base){try{setBase();await ensureSession();await load()}catch(e){status.textContent='Connection failed: '+e.message}}})();
 setInterval(()=>{if(base&&webClientId)load()},3000);
