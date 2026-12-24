@@ -73,11 +73,8 @@ jobs:
             echo "Signing secrets not available; building debug APK with ephemeral debug key."
           fi
 
-      - name: Build debug APK
-        env:
-          PHOTOSYNC_KEYSTORE_PASSWORD: ${{ secrets.PHOTOSYNC_KEYSTORE_PASSWORD }}
-          PHOTOSYNC_KEY_ALIAS: ${{ secrets.PHOTOSYNC_KEY_ALIAS }}
-          PHOTOSYNC_KEY_PASSWORD: ${{ secrets.PHOTOSYNC_KEY_PASSWORD }}
+      - name: Build debug APK (fallback when unsigned)
+        if: steps.signing.outputs.signed != 'true'
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Build release APK
@@ -88,7 +85,7 @@ jobs:
           PHOTOSYNC_KEY_PASSWORD: ${{ secrets.PHOTOSYNC_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Verify APK signatures
+      - name: Verify APK signature
         if: steps.signing.outputs.signed == 'true'
         env:
           EXPECTED_CERT_SHA256: 4c4e94a855016cd38fd191083983e98e46ace54e95064a29054b628073c7ba53
@@ -98,22 +95,22 @@ jobs:
             echo "apksigner not found in $ANDROID_HOME/build-tools" >&2
             exit 1
           fi
-          for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
-            echo "Verifying $APK"
-            OUT="$("$APKSIGNER" verify --print-certs "$APK")"
-            echo "$OUT"
-            ACTUAL="$(echo "$OUT" | awk -F'SHA-256 digest: ' '/SHA-256 digest:/{print tolower($2); exit}')"
-            if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
-              echo "ERROR: $APK certificate SHA-256 mismatch! Got '$ACTUAL', expected '$EXPECTED_CERT_SHA256'" >&2
-              exit 1
-            fi
-          done
+          APK="app/build/outputs/apk/release/app-release.apk"
+          echo "Verifying $APK"
+          OUT="$("$APKSIGNER" verify --print-certs "$APK")"
+          echo "$OUT"
+          ACTUAL="$(echo "$OUT" | awk -F'SHA-256 digest: ' '/SHA-256 digest:/{print tolower($2); exit}')"
+          if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "ERROR: $APK certificate SHA-256 mismatch! Got '$ACTUAL', expected '$EXPECTED_CERT_SHA256'" >&2
+            exit 1
+          fi
 
       - name: Clean up temporary keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/photosync-release.jks"
 
-      - name: Upload debug APK artifact
+      - name: Upload debug APK artifact (fallback when unsigned)
+        if: steps.signing.outputs.signed != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: photosync-debug-apk
