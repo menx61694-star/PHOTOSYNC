@@ -53,14 +53,74 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           sdkmanager --list_installed | head -80
 
-      - name: Build debug APK
+      - name: Configure signing keystore
+        id: signing
+        env:
+          PHOTOSYNC_KEYSTORE_BASE64: ${{ secrets.PHOTOSYNC_KEYSTORE_BASE64 }}
+          PHOTOSYNC_KEYSTORE_PASSWORD: ${{ secrets.PHOTOSYNC_KEYSTORE_PASSWORD }}
+          PHOTOSYNC_KEY_ALIAS: ${{ secrets.PHOTOSYNC_KEY_ALIAS }}
+          PHOTOSYNC_KEY_PASSWORD: ${{ secrets.PHOTOSYNC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$PHOTOSYNC_KEYSTORE_BASE64" ] && [ -n "$PHOTOSYNC_KEYSTORE_PASSWORD" ] && [ -n "$PHOTOSYNC_KEY_ALIAS" ] && [ -n "$PHOTOSYNC_KEY_PASSWORD" ]; then
+            KS_PATH="$RUNNER_TEMP/photosync-release.jks"
+            printf '%s' "$PHOTOSYNC_KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            chmod 600 "$KS_PATH"
+            echo "PHOTOSYNC_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Persistent signing keystore configured."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not available; building debug APK with ephemeral debug key."
+          fi
+
+      - name: Build debug APK (fallback when unsigned)
+        if: steps.signing.outputs.signed != 'true'
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK artifact
+      - name: Build release APK
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          PHOTOSYNC_KEYSTORE_PASSWORD: ${{ secrets.PHOTOSYNC_KEYSTORE_PASSWORD }}
+          PHOTOSYNC_KEY_ALIAS: ${{ secrets.PHOTOSYNC_KEY_ALIAS }}
+          PHOTOSYNC_KEY_PASSWORD: ${{ secrets.PHOTOSYNC_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK signature
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          EXPECTED_CERT_SHA256: 4c4e94a855016cd38fd191083983e98e46ace54e95064a29054b628073c7ba53
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner not found in $ANDROID_HOME/build-tools" >&2
+            exit 1
+          fi
+          APK="app/build/outputs/apk/release/app-release.apk"
+          echo "Verifying $APK"
+          OUT="$("$APKSIGNER" verify --print-certs "$APK")"
+          echo "$OUT"
+          ACTUAL="$(echo "$OUT" | awk -F'SHA-256 digest: ' '/SHA-256 digest:/{print tolower($2); exit}')"
+          if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "ERROR: $APK certificate SHA-256 mismatch! Got '$ACTUAL', expected '$EXPECTED_CERT_SHA256'" >&2
+            exit 1
+          fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/photosync-release.jks"
+
+      - name: Upload debug APK artifact (fallback when unsigned)
+        if: steps.signing.outputs.signed != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: photosync-debug-apk
           path: android-uploader/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-# Rebuild after upload-progress source patch hardening.
+      - name: Upload release APK artifact
+        if: steps.signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: photosync-release-apk
+          path: android-uploader/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

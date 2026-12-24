@@ -1,0 +1,21 @@
+# Android signing keys & local secrets (NEVER commit)
+*.jks
+*.keystore
+keystore.properties
+local.properties
+
+# Android build outputs & generated icon
+android-uploader/.gradle/
+android-uploader/build/
+android-uploader/app/build/
+android-uploader/gradlew
+android-uploader/gradlew.bat
+android-uploader/gradle/
+android-uploader/app/src/main/res/drawable/app_icon.webp
+
+# Python backend
+backend/__pycache__/
+backend/.venv/
+backend/data/
+*.pyc
+.env
