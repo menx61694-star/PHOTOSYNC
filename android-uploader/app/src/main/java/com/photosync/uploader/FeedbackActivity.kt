@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -15,7 +16,10 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 class FeedbackActivity : AppCompatActivity() {
-    private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
     private val prefs by lazy { getSharedPreferences("photosync", MODE_PRIVATE) }
     private var isBugReport = false
 
@@ -23,12 +27,17 @@ class FeedbackActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         isBugReport = intent.getStringExtra("mode") == "bug"
 
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.rgb(8, 18, 34))
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
             setBackgroundColor(Color.rgb(8, 18, 34))
         }
-        setContentView(root)
+        scroll.addView(root)
+        setContentView(scroll)
 
         root.addView(TextView(this).apply {
             text = if (isBugReport) "Report a Bug" else "Feedback"
@@ -70,43 +79,54 @@ class FeedbackActivity : AppCompatActivity() {
             })
         }
 
-        root.addView(Button(this).apply {
+        val submitBtn = Button(this).apply {
             text = if (isBugReport) "Submit Bug Report" else "Send Feedback"
             isAllCaps = false
-            setOnClickListener { submit(message.text.toString()) }
-        })
+        }
+        submitBtn.setOnClickListener { submit(message.text.toString(), submitBtn) }
+        root.addView(submitBtn)
     }
 
-    private fun submit(text: String) {
+    private fun submit(text: String, button: Button) {
         if (text.trim().isBlank()) {
             Toast.makeText(this, if (isBugReport) "Describe the bug first" else "Write some feedback first", Toast.LENGTH_SHORT).show()
             return
         }
-        val server = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
+        val server = prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/")
+            ?.ifBlank { prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: "" }
+            .orEmpty()
         if (server.isBlank()) {
-            Toast.makeText(this, "Connect to a PhotoSync server first", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Connect to a PhotoSync PC server first (Embedded Server does not accept feedback)", Toast.LENGTH_LONG).show()
             return
         }
 
+        button.isEnabled = false
         Thread {
             try {
                 val finalMessage = if (isBugReport) {
-                    "[BUG REPORT]\n$text\n\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\nAndroid: ${Build.VERSION.RELEASE}"
+                    "[BUG REPORT]\n${text.trim()}\n\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\nAndroid: ${Build.VERSION.RELEASE}"
                 } else text.trim()
                 val form = FormBody.Builder()
-                    .add("message", finalMessage.trim())
+                    .add("message", finalMessage)
                     .add("email", prefs.getString("account_email", "") ?: "")
                     .add("username", prefs.getString("account_username", "") ?: "")
                     .build()
-                client.newCall(Request.Builder().url(server + "/feedback").post(form).build()).execute().use { response ->
+                val reqBuilder = Request.Builder()
+                    .url("$server/feedback")
+                    .header("X-PhotoSync-Device-ID", DeviceIdentity(this).id)
+                val pin = prefs.getString("server_pin", "")?.trim().orEmpty()
+                if (pin.isNotBlank()) reqBuilder.header("X-PhotoSync-Server-PIN", pin)
+                client.newCall(reqBuilder.post(form).build()).execute().use { response ->
                     if (!response.isSuccessful) error("HTTP ${response.code}")
                 }
                 runOnUiThread {
+                    button.isEnabled = true
                     Toast.makeText(this, if (isBugReport) "Bug report sent ✓" else "Feedback sent ✓", Toast.LENGTH_SHORT).show()
                     finish()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    button.isEnabled = true
                     Toast.makeText(this, "Submission failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }

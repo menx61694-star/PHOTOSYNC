@@ -1,6 +1,5 @@
 import ipaddress
 import os
-import asyncio
 import secrets
 import threading
 import time
@@ -13,12 +12,14 @@ from fastapi.responses import JSONResponse
 
 SESSION_TTL_SECONDS = 30 * 60
 MAX_ATTEMPTS_PER_MINUTE = 5
+MAX_FEEDBACK_PER_MINUTE = 10
 SERVER_PAIRING_PIN = (os.getenv("PHOTOSYNC_SERVER_PIN", "") or "").strip()
 if not (len(SERVER_PAIRING_PIN) == 6 and SERVER_PAIRING_PIN.isdigit()):
     SERVER_PAIRING_PIN = f"{secrets.randbelow(900000) + 100000:06d}"
 _LOCAL_SERVER_PORT = 18000
 _sessions = {}
 _attempts = defaultdict(deque)
+_feedback_attempts = defaultdict(deque)
 _lock = threading.Lock()
 _direct_opener = build_opener(ProxyHandler({}))
 _pending_web_pairs = {}
@@ -38,23 +39,25 @@ def _cleanup(now=None):
     for request_id in expired_pairs:
         _pending_web_pairs.pop(request_id, None)
 
-    for key, attempts in list(_attempts.items()):
-        while attempts and now - attempts[0] >= 60:
-            attempts.popleft()
-        if not attempts:
-            _attempts.pop(key, None)
+    for bucket in (_attempts, _feedback_attempts):
+        for key, attempts in list(bucket.items()):
+            while attempts and now - attempts[0] >= 60:
+                attempts.popleft()
+            if not attempts:
+                bucket.pop(key, None)
 
 
 def _attempt_key(request: Request, device_id: str):
     return f"{_client_ip(request)}|{device_id}"
 
 
-def _record_attempt(key: str, now=None):
+def _record_attempt(key: str, now=None, limit=MAX_ATTEMPTS_PER_MINUTE, bucket=None):
     now = now or time.time()
+    target = _attempts if bucket is None else bucket
     with _lock:
         _cleanup(now)
-        attempts = _attempts[key]
-        if len(attempts) >= MAX_ATTEMPTS_PER_MINUTE:
+        attempts = target[key]
+        if len(attempts) >= limit:
             return False
         attempts.append(now)
         return True
@@ -103,12 +106,29 @@ def revoke_session(token):
         _sessions.pop(token, None)
 
 
+def mint_session(device_id: str, phone_ip: str = "", phone_cookie: str = ""):
+    now = time.time()
+    token = secrets.token_urlsafe(32)
+    with _lock:
+        _cleanup(now)
+        _sessions[token] = {
+            "expires": now + SESSION_TTL_SECONDS,
+            "device_id": device_id,
+            "phone_cookie": phone_cookie or "",
+            "phone_ip": phone_ip or "",
+        }
+    return token
+
+
 def server_pairing_pin():
-    return SERVER_PAIRING_PIN
+    with _lock:
+        return SERVER_PAIRING_PIN
 
 
 def valid_server_pairing_pin(pin: str):
-    return secrets.compare_digest((pin or "").strip(), SERVER_PAIRING_PIN)
+    with _lock:
+        current = SERVER_PAIRING_PIN
+    return secrets.compare_digest((pin or "").strip(), current)
 
 
 def refresh_server_pairing_pin():
@@ -117,11 +137,25 @@ def refresh_server_pairing_pin():
         SERVER_PAIRING_PIN = f"{secrets.randbelow(900000) + 100000:06d}"
         _attempts.clear()
         _sessions.clear()
-        return SERVER_PAIRING_PIN
+        _pending_web_pairs.clear()
+        new_pin = SERVER_PAIRING_PIN
+    return new_pin
 
 
 def _client_ip(request: Request):
     return request.client.host if request.client else "unknown"
+
+
+def _is_loopback_request(request: Request):
+    host = (_client_ip(request) or "").strip()
+    if host.startswith("::ffff:"):
+        host = host[len("::ffff:"):]
+    if host in {"localhost", "testclient"}:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _safe_phone_ip(value: str):
@@ -145,9 +179,6 @@ def _phone_request(phone_ips, method: str, path: str):
     if not candidates:
         return None, None, None
     last_error = None
-    # The WebSocket peer address and Android's advertised Wi-Fi address can
-    # differ when VPN/virtual interfaces are present. Try both before declaring
-    # the embedded server unreachable.
     for phone_ip in candidates:
         url = f"http://{phone_ip}:{_LOCAL_SERVER_PORT}{path}"
         for attempt in range(2):
@@ -172,6 +203,8 @@ def _phone_request(phone_ips, method: str, path: str):
                     time.sleep(0.25)
                     continue
     return None, str(last_error or "phone embedded server unavailable"), None
+
+
 def _verify_phone_pin(phone_ips, pin: str):
     pin = (pin or "").strip()
     candidates = phone_ips if isinstance(phone_ips, (list, tuple)) else [phone_ips]
@@ -196,6 +229,7 @@ def _verify_phone_pin(phone_ips, pin: str):
         return "approved", cookie, None
     return "unreachable", None, None
 
+
 def _create_session(pin: str, phone_ip: str, device_id: str, request: Request):
     now = time.time()
     key = _attempt_key(request, device_id)
@@ -211,15 +245,7 @@ def _create_session(pin: str, phone_ip: str, device_id: str, request: Request):
         raise HTTPException(503, "Phone embedded server could not be reached")
 
     _clear_attempts(key)
-    with _lock:
-        token = secrets.token_urlsafe(32)
-        _sessions[token] = {
-            "expires": now + SESSION_TTL_SECONDS,
-            "device_id": device_id,
-            "phone_cookie": phone_cookie or "",
-            "phone_ip": phone_ip,
-        }
-    return token
+    return mint_session(device_id, phone_ip=phone_ip, phone_cookie=phone_cookie or "")
 
 
 def _set_session_cookie(response, token):
@@ -236,7 +262,11 @@ def _set_session_cookie(response, token):
 
 def _set_session_header(response, token):
     response.headers["X-PhotoSync-Session"] = token
-    response.headers["Access-Control-Expose-Headers"] = "X-PhotoSync-Session"
+    existing_expose = response.headers.get("Access-Control-Expose-Headers", "")
+    if "X-PhotoSync-Session" not in existing_expose:
+        response.headers["Access-Control-Expose-Headers"] = (
+            f"{existing_expose}, X-PhotoSync-Session" if existing_expose else "X-PhotoSync-Session"
+        )
 
 
 def pair_with_phone(pin: str, phone_ip: str, device_id: str, request: Request):
@@ -265,45 +295,48 @@ def _live_app_request(request: Request):
     if not device_id:
         return False
     client_ip = _client_ip(request)
+    if client_ip.startswith("::ffff:"):
+        client_ip = client_ip[len("::ffff:"):]
     try:
         import main as server_main
         manager = getattr(server_main, "manager", None)
         if manager is None:
             return False
-        for ws, did in list(manager.connections.items()):
-            ws_ip = manager.connection_ips.get(ws, "")
-            if did == device_id and ws_ip == client_ip:
-                return True
+        if hasattr(manager, "is_live_device_ip"):
+            return manager.is_live_device_ip(device_id, client_ip)
+        return False
     except Exception:
         return False
-    return False
 
 
 _PUBLIC_EXACT = {
     "/",
     "/health",
     "/api/pin",
-    "/api/server-pin",
-    "/api/server-pin/refresh",
-    "/api/server-qr",
     "/api/pair",
     "/api/session",
     "/api/logout",
     "/web-client/session",
+    "/web-client/state",
     "/web-client/pair",
     "/web-client/pair-status",
     "/connections",
+    "/feedback",
     "/account/signup",
     "/account/login",
     "/account/me",
     "/account/logout",
+}
+_LOCAL_OR_AUTH_EXACT = {
+    "/api/server-pin",
+    "/api/server-pin/refresh",
+    "/api/server-qr",
 }
 _PUBLIC_PREFIXES = ("/dashboard",)
 _APP_TRUST_HEADER = "X-PhotoSync-Device-ID"
 _SESSION_HEADER = "X-PhotoSync-Session"
 _SESSION_QUERY = "session"
 _PAIR_PIN_HEADER = "X-PhotoSync-Pair-PIN"
-_PAIR_IP_HEADER = "X-PhotoSync-Device-IP"
 _PAIR_DEVICE_HEADER = "X-PhotoSync-Device-ID"
 _PAIR_CLIENT_HEADER = "X-PhotoSync-Web-Client-ID"
 
@@ -316,32 +349,51 @@ def _request_session(request: Request):
     )
 
 
+def _has_server_pin_or_session(request: Request):
+    supplied_pin = (request.headers.get("X-PhotoSync-Server-PIN") or "").strip()
+    if supplied_pin and valid_server_pairing_pin(supplied_pin):
+        return True
+    token = _request_session(request)
+    if valid_session(token):
+        return True
+    return False
+
+
 def install(app):
     @app.get("/api/pin")
     def pin_info():
         return {
             "pin_required": True,
             "owner": "android_app",
-            "message": "Enter the PIN shown for the selected phone in the PhotoSync app",
+            "message": "Enter the 6-digit PC Server PIN shown on the PC dashboard/console",
         }
 
     @app.get("/api/server-pin")
     def server_pin_info():
-        return {"pin_required": True, "pairing_pin": SERVER_PAIRING_PIN, "message": "Enter this PIN in the PhotoSync Android app when connecting to this PC server"}
+        return {
+            "pin_required": True,
+            "pairing_pin": server_pairing_pin(),
+            "message": "Enter this PIN in the PhotoSync Android app or browser dashboard when pairing with this PC server",
+        }
 
     @app.post("/api/server-pin/refresh")
     async def refresh_server_pin_info():
         pin = refresh_server_pairing_pin()
         try:
             import main as server_main
+            clear_pairings = getattr(server_main, "clear_all_web_pairings", None)
+            if callable(clear_pairings):
+                clear_pairings()
             manager = getattr(server_main, "manager", None)
             if manager is not None:
                 await manager.disconnect_all()
         except Exception:
-            # PIN rotation remains successful even if there are no live sockets
-            # or the optional connection manager is unavailable.
             pass
-        return {"ok": True, "pairing_pin": pin, "message": "PC server pairing PIN refreshed; existing pairings and live connections were cleared"}
+        return {
+            "ok": True,
+            "pairing_pin": pin,
+            "message": "PC server pairing PIN refreshed; existing pairings and live connections were cleared",
+        }
 
     @app.get("/web-client/pair-status")
     def web_client_pair_status(request: Request, request_id: str, web_client_id: str, device_id: str):
@@ -359,43 +411,34 @@ def install(app):
         except Exception:
             payload = {}
         if status == 403:
-            _pending_web_pairs.pop(request_id, None)
+            with _lock:
+                _pending_web_pairs.pop(request_id, None)
             return JSONResponse({"paired": False, "pending": False, "message": payload.get("message", "Pairing rejected")}, status_code=403)
         if status == 200 and payload.get("paired"):
-            now = time.time()
             _clear_attempts(pending.get("attempt_key", ""))
-            token = secrets.token_urlsafe(32)
-            with _lock:
-                _sessions[token] = {
-                    "expires": now + SESSION_TTL_SECONDS,
-                    "device_id": pending["device_id"],
-                    "phone_cookie": cookie or "",
-                    "phone_ip": pending["phone_ip"],
-                }
-                _attempts.clear()
+            token = mint_session(pending["device_id"], phone_ip=pending["phone_ip"], phone_cookie=cookie or "")
             try:
                 import main as server_main
                 meta = server_main.get_web_meta(web_client_id)
                 old_token = meta.get("server_session_token", "")
-                if old_token:
-                    revoke_session(old_token)
                 meta["paired_device_id"] = pending["device_id"]
                 meta["phone_session_cookie"] = cookie or ""
                 meta["phone_ip"] = pending["phone_ip"]
                 meta["server_session_token"] = token
                 server_main.write_json(server_main.web_meta_path(web_client_id), meta)
+                if old_token and old_token != token:
+                    revoke_session(old_token)
             except Exception:
                 revoke_session(token)
                 raise HTTPException(500, "Could not save web pairing session")
-            _pending_web_pairs.pop(request_id, None)
+            with _lock:
+                _pending_web_pairs.pop(request_id, None)
             response = JSONResponse({
                 "paired": True,
                 "session_token": token,
                 "device_id": pending["device_id"],
                 "expires_in_seconds": SESSION_TTL_SECONDS,
             })
-            # Explicitly return both mechanisms. The browser client may be
-            # configured to use either cookie or X-PhotoSync-Session.
             _set_session_cookie(response, token)
             _set_session_header(response, token)
             return response
@@ -425,37 +468,40 @@ def install(app):
     @app.middleware("http")
     async def pin_gate(request: Request, call_next):
         path = request.url.path
+
+        # Allow CORS preflight requests to reach CORSMiddleware cleanly.
+        if request.method == "OPTIONS":
+            return await call_next(request)
+
+        # Restrict PIN inspection, QR generation, and PIN rotation to loopback
+        # or callers already holding the current PIN / active session.
+        if path in _LOCAL_OR_AUTH_EXACT:
+            if _is_loopback_request(request) or _has_server_pin_or_session(request):
+                return await call_next(request)
+            return JSONResponse(
+                {"detail": "Open the dashboard on the PC host (localhost) or supply the current PC Server PIN"},
+                status_code=403,
+            )
+
+        if path == "/feedback":
+            if not _record_attempt(f"feedback|{_client_ip(request)}", limit=MAX_FEEDBACK_PER_MINUTE, bucket=_feedback_attempts):
+                return JSONResponse({"detail": "Too many feedback submissions; try again later"}, status_code=429)
+            return await call_next(request)
+
         if path == "/web-client/pair":
-            pin = request.headers.get(_PAIR_PIN_HEADER, "").strip()
-            phone_ip = request.headers.get(_PAIR_IP_HEADER, "").strip()
-            device_id = request.headers.get(_PAIR_DEVICE_HEADER, "").strip()
-            # Prefer the live WebSocket peer, but retain Android's
-            # advertised Wi-Fi address as a fallback when VPN/virtual routing
-            # makes the peer address unsuitable for HTTP back to the phone.
-            phone_ips = [phone_ip]
-            if device_id:
-                try:
-                    import main as server_main
-                    manager = getattr(server_main, "manager", None)
-                    if manager and device_id in manager.devices():
-                        live_ip = manager.ip_for_device(device_id)
-                        advertised_ip = manager.advertised_ip_for_device(device_id)
-                        phone_ips = [live_ip, advertised_ip]
-                except Exception:
-                    pass
             if request.method != "POST":
                 return JSONResponse({"detail": "Method not allowed"}, status_code=405)
-            if not pin or not phone_ip or not device_id:
-                return JSONResponse({"detail": "Phone PIN, device IP and device ID are required"}, status_code=400)
+            pin = request.headers.get(_PAIR_PIN_HEADER, "").strip()
+            device_id = request.headers.get(_PAIR_DEVICE_HEADER, "").strip()
             web_client_id = request.headers.get(_PAIR_CLIENT_HEADER, "").strip()
-            if not web_client_id:
-                return JSONResponse({"detail": "Web client ID is required"}, status_code=400)
+            if not pin or not device_id or not web_client_id:
+                return JSONResponse(
+                    {"detail": "PC Server PIN, device ID and web client ID are required"},
+                    status_code=400,
+                )
             attempt_key = _attempt_key(request, device_id)
             if not _record_attempt(attempt_key):
                 return JSONResponse({"detail": "Too many PIN attempts; try again later"}, status_code=429)
-            # PC dashboard pairing is authorized by the PC Server PIN and the
-            # selected phone's live WebSocket connection. Never call the phone's
-            # Embedded Server or ask for its separate Embedded PIN here.
             try:
                 import main as server_main
                 manager = getattr(server_main, "manager", None)
@@ -465,38 +511,22 @@ def install(app):
                 return JSONResponse({"detail": "Could not verify the selected phone connection"}, status_code=503)
             if not valid_server_pairing_pin(pin):
                 return JSONResponse({"detail": "Invalid PC Server PIN", "code": "SERVER_PIN_INVALID"}, status_code=403)
-            try:
-                import main as server_main
-                owner_ip = manager.ip_for_device(device_id)
-                owner_advertised_ip = manager.advertised_ip_for_device(device_id)
-                owner_token = secrets.token_urlsafe(32)
-                now = time.time()
-                with _lock:
-                    _sessions[owner_token] = {
-                        "expires": now + SESSION_TTL_SECONDS,
-                        "device_id": device_id,
-                        "phone_cookie": "",
-                        "phone_ip": owner_advertised_ip or owner_ip or "",
-                    }
-                meta = server_main.get_web_meta(web_client_id)
-                old_token = meta.get("server_session_token", "")
-                if old_token:
-                    revoke_session(old_token)
-                meta["paired_device_id"] = device_id
-                meta.pop("phone_session_cookie", None)
-                meta.pop("phone_ip", None)
-                meta["server_session_token"] = owner_token
-                server_main.write_json(server_main.web_meta_path(web_client_id), meta)
-                request.state.photosync_session_token = owner_token
-            except Exception:
-                revoke_session(owner_token)
-                return JSONResponse({"detail": "Could not create PC relay pairing session"}, status_code=500)
-            _clear_attempts(attempt_key)
-            token = owner_token
+
+            owner_ip = manager.ip_for_device(device_id)
+            owner_advertised_ip = manager.advertised_ip_for_device(device_id)
+            # Mint the new token without mutating client.json or revoking the
+            # previous session yet; web_client_pair commits both atomically.
+            token = mint_session(
+                device_id,
+                phone_ip=owner_advertised_ip or owner_ip or "",
+                phone_cookie="",
+            )
             request.state.photosync_phone_cookie = ""
             request.state.photosync_session_token = token
+            request.state.photosync_app_authenticated = False
             response = await call_next(request)
             if response.status_code < 400:
+                _clear_attempts(attempt_key)
                 _set_session_cookie(response, token)
                 _set_session_header(response, token)
             else:
@@ -509,11 +539,15 @@ def install(app):
         if request.headers.get(_APP_TRUST_HEADER) and _live_app_request(request):
             supplied_pin = request.headers.get("X-PhotoSync-Server-PIN", "")
             if valid_server_pairing_pin(supplied_pin):
+                request.state.photosync_app_authenticated = True
+                request.state.photosync_app_device_id = request.headers.get(_APP_TRUST_HEADER, "").strip()
                 return await call_next(request)
             return JSONResponse({"detail": "PC server pairing PIN required"}, status_code=401)
 
         token = _request_session(request)
         if valid_session(token):
+            request.state.photosync_session_token = token
+            request.state.photosync_app_authenticated = False
             return await call_next(request)
         return JSONResponse({"detail": "PIN pairing required"}, status_code=401)
 

@@ -1,25 +1,27 @@
 package com.photosync.uploader
 
-import android.app.AlertDialog
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
-import android.net.Uri
-import android.webkit.MimeTypeMap
 import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
+import android.webkit.MimeTypeMap
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.ViewGroup
+import android.widget.Toast
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -44,13 +46,14 @@ object TextTransferDialog {
             minLines = 1
             maxLines = 12
             isVerticalScrollBarEnabled = true
-            setOnFocusChangeListener { _, _ -> }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     post {
-                        val desired = (lineHeight * (lineCount.coerceIn(1, 12))) + paddingTop + paddingBottom
-                        layoutParams = layoutParams.apply { height = desired.coerceAtMost(dp(context, 260)) }
+                        val lp = layoutParams ?: return@post
+                        val desired = (lineHeight * lineCount.coerceIn(1, 12)) + paddingTop + paddingBottom
+                        lp.height = desired.coerceAtMost(dp(context, 260))
+                        layoutParams = lp
                         requestLayout()
                     }
                 }
@@ -74,15 +77,6 @@ object TextTransferDialog {
             addView(paste, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
             addView(pasteImage, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
         }
-        paste.setOnClickListener {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            val clip = clipboard?.primaryClip
-            val pasted = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(context).toString() else ""
-            if (pasted.isBlank()) ToastCompat.show(context, "Clipboard has no text") else input.append(pasted)
-        }
-        pasteImage.setOnClickListener {
-            pasteImageFromClipboard(context, dialog = null)
-        }
         val dialog = AlertDialog.Builder(context)
             .setTitle("Text / Clipboard Transfer")
             .setView(box)
@@ -91,10 +85,23 @@ object TextTransferDialog {
             .setNegativeButton("Close", null)
             .create()
 
+        paste.setOnClickListener {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clip = clipboard?.primaryClip
+            val pasted = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(context).toString() else ""
+            if (pasted.isBlank()) ToastCompat.show(context, "Clipboard has no text") else input.append(pasted)
+        }
+        pasteImage.setOnClickListener {
+            pasteImageFromClipboard(context, dialog)
+        }
+
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val text = input.text.toString()
-                if (text.isBlank()) { input.error = "Enter some text"; return@setOnClickListener }
+                if (text.isBlank()) {
+                    input.error = "Enter some text"
+                    return@setOnClickListener
+                }
                 send(context, text, dialog)
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
@@ -106,7 +113,7 @@ object TextTransferDialog {
     }
 
     private fun pasteImageFromClipboard(context: Context, dialog: AlertDialog?) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clip = clipboard?.primaryClip
         val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
         val uri = item?.uri
@@ -120,7 +127,7 @@ object TextTransferDialog {
                 val mime = context.contentResolver.getType(uri) ?: "image/png"
                 if (!mime.startsWith("image/")) error("Clipboard item is not an image")
                 val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "png"
-                temp = File(context.cacheDir, "photosync_clipboard_" + System.currentTimeMillis() + "." + ext)
+                temp = File(context.cacheDir, "photosync_clipboard_${System.currentTimeMillis()}.$ext")
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     temp!!.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
                 } ?: error("Unable to read clipboard image")
@@ -128,7 +135,7 @@ object TextTransferDialog {
                 sendImage(context, temp!!, mime, dialog)
             } catch (e: Exception) {
                 postIfActivityAlive(context) {
-                    ToastCompat.show(context, "Image paste failed: " + (e.message ?: "unknown error"))
+                    ToastCompat.show(context, "Image paste failed: ${e.message ?: "unknown error"}")
                 }
                 temp?.delete()
             }
@@ -152,19 +159,20 @@ object TextTransferDialog {
         Thread {
             try {
                 val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "png"
-                val name = "clipboard_image_" + System.currentTimeMillis() + "." + extension
+                val name = "clipboard_image_${System.currentTimeMillis()}.$extension"
                 val body = file.asRequestBody(mime.toMediaType())
                 val response = if (local) {
                     client.newCall(
-                        buildAuthenticatedRequest(context, "$target/upload?source=app&filename=" + Uri.encode(name), local, prefs)
-                        .header("Content-Type", mime)
-                        .post(body)
-                        .build()
+                        buildAuthenticatedRequest(context, "$target/upload?source=app&filename=${android.net.Uri.encode(name)}", local, prefs)
+                            .header("Content-Type", mime)
+                            .post(body)
+                            .build()
                     ).execute()
                 } else {
                     val form = MultipartBody.Builder().setType(MultipartBody.FORM)
                         .addFormDataPart("source", "app")
                         .addFormDataPart("filename", name)
+                        .addFormDataPart("device_id", DeviceIdentity(context).id)
                         .addFormDataPart("file", name, body)
                         .build()
                     client.newCall(
@@ -174,7 +182,7 @@ object TextTransferDialog {
                     ).execute()
                 }
                 response.use {
-                    if (!it.isSuccessful) error("HTTP " + it.code)
+                    if (!it.isSuccessful) error("HTTP ${it.code}")
                 }
                 postIfActivityAlive(context) {
                     ToastCompat.show(context, "Image pasted and sent ✓")
@@ -182,7 +190,7 @@ object TextTransferDialog {
                 }
             } catch (e: Exception) {
                 postIfActivityAlive(context) {
-                    ToastCompat.show(context, "Image send failed: " + (e.message ?: "unknown error"))
+                    ToastCompat.show(context, "Image send failed: ${e.message ?: "unknown error"}")
                 }
             } finally {
                 file.delete()
@@ -197,11 +205,14 @@ object TextTransferDialog {
         val saved = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
         val backend = prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/") ?: ""
         val target = if (local) app?.localServer?.url()?.trim()?.removeSuffix("/") ?: "" else backend.ifBlank { saved }
-        if (target.isBlank()) { ToastCompat.show(context, "Connect to a PhotoSync server first"); return }
+        if (target.isBlank()) {
+            ToastCompat.show(context, "Connect to a PhotoSync server first")
+            return
+        }
 
         Thread {
             try {
-                val name = "text_" + System.currentTimeMillis() + ".txt"
+                val name = "text_${System.currentTimeMillis()}.txt"
                 val response = if (local) {
                     val body = text.toRequestBody("text/plain; charset=utf-8".toMediaType())
                     client.newCall(buildAuthenticatedRequest(context, "$target/text", local, prefs).post(body).build()).execute()
@@ -210,6 +221,7 @@ object TextTransferDialog {
                     val form = MultipartBody.Builder().setType(MultipartBody.FORM)
                         .addFormDataPart("source", "app")
                         .addFormDataPart("filename", name)
+                        .addFormDataPart("device_id", DeviceIdentity(context).id)
                         .addFormDataPart("file", name, fileBody)
                         .build()
                     client.newCall(
@@ -218,7 +230,7 @@ object TextTransferDialog {
                     ).execute()
                 }
                 response.use {
-                    if (!it.isSuccessful) error("HTTP " + it.code)
+                    if (!it.isSuccessful) error("HTTP ${it.code}")
                 }
                 postIfActivityAlive(context) {
                     ToastCompat.show(context, "Text sent ✓")
@@ -226,7 +238,7 @@ object TextTransferDialog {
                 }
             } catch (e: Exception) {
                 postIfActivityAlive(context) {
-                    ToastCompat.show(context, "Text send failed: " + e.message)
+                    ToastCompat.show(context, "Text send failed: ${e.message}")
                 }
             }
         }.start()
@@ -239,14 +251,22 @@ object TextTransferDialog {
         val saved = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
         val backend = prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/") ?: ""
         val target = if (local) app?.localServer?.url()?.trim()?.removeSuffix("/") ?: "" else backend.ifBlank { saved }
-        if (target.isBlank()) { ToastCompat.show(context, "Connect to a server first"); return }
+        if (target.isBlank()) {
+            ToastCompat.show(context, "Connect to a server first")
+            return
+        }
         Thread {
             try {
                 val req = buildAuthenticatedRequest(context, "$target/files?source=received", local, prefs).build()
                 client.newCall(req).execute().use { response ->
-                    if (!response.isSuccessful) error("HTTP " + response.code)
-                    val array = JSONArray(response.body?.string() ?: "[]")
-                    val texts = mutableListOf<Pair<String,String>>()
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    val raw = response.body?.string().orEmpty()
+                    val array = try {
+                        JSONArray(if (raw.isBlank()) "[]" else raw)
+                    } catch (_: Exception) {
+                        error("Invalid response from server")
+                    }
+                    val texts = mutableListOf<Pair<String, String>>()
                     for (i in 0 until array.length()) {
                         val item = array.optJSONObject(i) ?: continue
                         val name = item.optString("filename", "")
@@ -256,26 +276,36 @@ object TextTransferDialog {
                     postIfActivityAlive(context) { renderReceived(context, texts, target) }
                 }
             } catch (e: Exception) {
-                postIfActivityAlive(context) { ToastCompat.show(context, "Unable to load received text: " + e.message) }
+                postIfActivityAlive(context) { ToastCompat.show(context, "Unable to load received text: ${e.message}") }
             }
         }.start()
     }
 
-    private fun renderReceived(context: Context, texts: List<Pair<String,String>>, base: String) {
-        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 8) }
+    private fun renderReceived(context: Context, texts: List<Pair<String, String>>, base: String) {
+        val scroll = ScrollView(context)
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 8, 20, 8)
+        }
         if (texts.isEmpty()) {
-            box.addView(TextView(context).apply { text = "No received text yet"; setTextColor(Color.WHITE); setPadding(8, 20, 8, 20) })
+            box.addView(TextView(context).apply {
+                text = "No received text yet"
+                setPadding(8, 20, 8, 20)
+            })
         } else {
             texts.forEach { (name, path) ->
                 val b = Button(context).apply {
                     text = name
                     isAllCaps = false
-                    setOnClickListener { readText(context, if (path.startsWith("http")) path else base + if (path.startsWith("/")) path else "/$path", name) }
+                    setOnClickListener {
+                        readText(context, if (path.startsWith("http")) path else base + if (path.startsWith("/")) path else "/$path", name)
+                    }
                 }
                 box.addView(b)
             }
         }
-        AlertDialog.Builder(context).setTitle("Received Text").setView(box).setPositiveButton("Close", null).show()
+        scroll.addView(box)
+        AlertDialog.Builder(context).setTitle("Received Text").setView(scroll).setPositiveButton("Close", null).show()
     }
 
     private fun readText(context: Context, url: String, name: String) {
@@ -285,14 +315,24 @@ object TextTransferDialog {
                 val app = context.applicationContext as? PhotoSyncApplication
                 val local = app?.localServer?.isRunning() == true
                 client.newCall(buildAuthenticatedRequest(context, url, local, prefs).build()).execute().use { response ->
-                    if (!response.isSuccessful) error("HTTP " + response.code)
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
                     val text = response.body?.string().orEmpty()
+                    val preview = if (text.length > 20_000) text.take(20_000) + "\n… (truncated)" else text
                     postIfActivityAlive(context) {
-                        AlertDialog.Builder(context).setTitle(name).setMessage(text).setPositiveButton("Close", null).show()
+                        AlertDialog.Builder(context)
+                            .setTitle(name)
+                            .setMessage(preview)
+                            .setNeutralButton("Copy") { _, _ ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(name, text))
+                                ToastCompat.show(context, "Copied to clipboard ✓")
+                            }
+                            .setPositiveButton("Close", null)
+                            .show()
                     }
                 }
             } catch (e: Exception) {
-                postIfActivityAlive(context) { ToastCompat.show(context, "Unable to open text: " + e.message) }
+                postIfActivityAlive(context) { ToastCompat.show(context, "Unable to open text: ${e.message}") }
             }
         }.start()
     }
@@ -324,7 +364,7 @@ private fun postIfActivityAlive(context: Context, action: () -> Unit) {
 
 private object ToastCompat {
     fun show(context: Context, message: String) {
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 }
 
