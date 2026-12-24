@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -17,10 +18,16 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class AccountActivity : AppCompatActivity() {
-    private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
     private val prefs by lazy { getSharedPreferences("photosync", MODE_PRIVATE) }
     private lateinit var root: LinearLayout
     private lateinit var title: TextView
+    private lateinit var loggedInCard: LinearLayout
+    private lateinit var loggedInInfo: TextView
+    private lateinit var logoutButton: Button
     private lateinit var name: EditText
     private lateinit var mobile: EditText
     private lateinit var username: EditText
@@ -36,20 +43,42 @@ class AccountActivity : AppCompatActivity() {
     }
 
     private fun buildUi() {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(38), dp(24), dp(38), dp(24))
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
             setBackgroundColor(Color.rgb(8, 18, 34))
         }
-        setContentView(root)
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setBackgroundColor(Color.rgb(8, 18, 34))
+        }
+        scroll.addView(root)
+        setContentView(scroll)
 
         title = TextView(this).apply {
             text = "Create PhotoSync account"
-            textSize = 28f
+            textSize = 26f
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(24))
+            setPadding(0, 0, 0, dp(20))
         }
         root.addView(title)
+
+        loggedInCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = getDrawable(R.drawable.bg_card)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) }
+        }
+        loggedInInfo = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(12))
+        }
+        logoutButton = secondaryButton("Log out")
+        logoutButton.setOnClickListener { logout() }
+        loggedInCard.addView(loggedInInfo)
+        loggedInCard.addView(logoutButton)
+        root.addView(loggedInCard)
 
         name = field("Full name")
         mobile = field("Mobile number")
@@ -76,6 +105,16 @@ class AccountActivity : AppCompatActivity() {
     }
 
     private fun refreshMode() {
+        val loggedIn = prefs.getBoolean("account_logged_in", false) &&
+            !prefs.getString("account_session_token", "").isNullOrBlank()
+        loggedInCard.visibility = if (loggedIn) View.VISIBLE else View.GONE
+        if (loggedIn) {
+            val accName = prefs.getString("account_name", "").orEmpty()
+            val accUser = prefs.getString("account_username", "").orEmpty()
+            val accEmail = prefs.getString("account_email", "").orEmpty()
+            loggedInInfo.text = "Signed in as ${accName.ifBlank { accUser }}\n$accEmail"
+        }
+
         title.text = if (signup) "Create PhotoSync account" else "Log in to PhotoSync"
         action.text = if (signup) "Create Account" else "Log In"
         name.visibility = if (signup) View.VISIBLE else View.GONE
@@ -84,10 +123,41 @@ class AccountActivity : AppCompatActivity() {
         modeToggle.text = if (signup) "Already have an account? Log in" else "Need an account? Sign up"
     }
 
+    private fun serverBase(): String =
+        prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/")
+            ?.ifBlank { prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: "" }
+            .orEmpty()
+
+    private fun logout() {
+        val server = serverBase()
+        val token = prefs.getString("account_session_token", "").orEmpty()
+        prefs.edit()
+            .remove("account_name")
+            .remove("account_username")
+            .remove("account_email")
+            .remove("account_session_token")
+            .putBoolean("account_logged_in", false)
+            .apply()
+        if (server.isNotBlank() && token.isNotBlank()) {
+            Thread {
+                try {
+                    val req = Request.Builder()
+                        .url("$server/account/logout")
+                        .header("X-PhotoSync-Account-Session", token)
+                        .post(FormBody.Builder().build())
+                        .build()
+                    client.newCall(req).execute().use {}
+                } catch (_: Exception) {}
+            }.start()
+        }
+        Toast.makeText(this, "Logged out", Toast.LENGTH_SHORT).show()
+        refreshMode()
+    }
+
     private fun submit() {
-        val server = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
+        val server = serverBase()
         if (server.isBlank()) {
-            Toast.makeText(this, "Connect to a PhotoSync server first", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Connect to a PhotoSync PC server first (Embedded Server has no accounts)", Toast.LENGTH_LONG).show()
             return
         }
         val emailText = email.text.toString().trim()
@@ -101,6 +171,7 @@ class AccountActivity : AppCompatActivity() {
             return
         }
 
+        action.isEnabled = false
         Thread {
             try {
                 val form = FormBody.Builder().add("email", emailText).add("password", pass)
@@ -110,25 +181,46 @@ class AccountActivity : AppCompatActivity() {
                         .add("username", username.text.toString().trim())
                 }
                 val endpoint = if (signup) "/account/signup" else "/account/login"
-                val response = client.newCall(Request.Builder().url(server + endpoint).post(form.build()).build()).execute()
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IllegalStateException(JSONObject(body).optString("detail", "Request failed"))
-                val json = JSONObject(body)
-                val account = json.optJSONObject("account")
-                prefs.edit()
-                    .putString("account_name", account?.optString("name", "") ?: "")
-                    .putString("account_username", account?.optString("username", "") ?: "")
-                    .putString("account_email", account?.optString("email", emailText) ?: emailText)
-                    .putString("account_session_token", json.optString("account_session_token", ""))
-                    .putBoolean("account_logged_in", true)
-                    .apply()
-
-                runOnUiThread {
-                    Toast.makeText(this, if (signup) "Account created ✓" else "Login successful ✓", Toast.LENGTH_SHORT).show()
-                    finish()
+                client.newCall(Request.Builder().url(server + endpoint).post(form.build()).build()).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    val json = try {
+                        JSONObject(body)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (!response.isSuccessful) {
+                        val detail = json?.optString("detail")?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}"
+                        throw IllegalStateException(detail)
+                    }
+                    val account = json?.optJSONObject("account")
+                    val token = json?.optString("account_session_token", "").orEmpty()
+                    if (signup && token.isBlank()) {
+                        runOnUiThread {
+                            action.isEnabled = true
+                            Toast.makeText(this, "Account created ✓ Please log in", Toast.LENGTH_SHORT).show()
+                            signup = false
+                            refreshMode()
+                        }
+                    } else {
+                        prefs.edit()
+                            .putString("account_name", account?.optString("name", "") ?: "")
+                            .putString("account_username", account?.optString("username", "") ?: "")
+                            .putString("account_email", account?.optString("email", emailText) ?: emailText)
+                            .putString("account_session_token", token)
+                            .putBoolean("account_logged_in", token.isNotBlank())
+                            .apply()
+                        runOnUiThread {
+                            action.isEnabled = true
+                            Toast.makeText(this, "Login successful ✓", Toast.LENGTH_SHORT).show()
+                            finish()
+                        }
+                    }
                 }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, "Account failed: ${e.message}", Toast.LENGTH_LONG).show() }
+                runOnUiThread {
+                    action.isEnabled = true
+                    Toast.makeText(this, "Account failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             }
         }.start()
     }
@@ -138,7 +230,7 @@ class AccountActivity : AppCompatActivity() {
         setTextColor(Color.WHITE)
         setHintTextColor(Color.rgb(145, 158, 177))
         setSingleLine(true)
-        background = getDrawable(com.photosync.uploader.R.drawable.bg_input)
+        background = getDrawable(R.drawable.bg_input)
         setPadding(dp(14), 0, dp(14), 0)
         layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(12) }
     }
@@ -149,7 +241,7 @@ class AccountActivity : AppCompatActivity() {
         isAllCaps = false
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
-        background = getDrawable(com.photosync.uploader.R.drawable.bg_send_button)
+        background = getDrawable(R.drawable.bg_send_button)
         setPadding(dp(12), 0, dp(12), 0)
         layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(4); bottomMargin = dp(10) }
     }
@@ -160,7 +252,7 @@ class AccountActivity : AppCompatActivity() {
         isAllCaps = false
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
-        background = getDrawable(com.photosync.uploader.R.drawable.bg_outline_button)
+        background = getDrawable(R.drawable.bg_outline_button)
         setPadding(dp(12), 0, dp(12), 0)
         layoutParams = LinearLayout.LayoutParams(-1, dp(52))
     }

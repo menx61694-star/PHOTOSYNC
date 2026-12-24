@@ -24,15 +24,17 @@ class ThumbnailCache(cacheDir: File) {
 
     fun get(key: String): Bitmap? {
         val file = cacheFile(key)
-        if (!file.isFile || file.length() == 0L) return null
-        return try {
-            FileInputStream(file).use { input ->
-                BitmapFactory.decodeStream(input)
-            }.also {
-                if (it != null) file.setLastModified(System.currentTimeMillis())
+        synchronized(lock) {
+            if (!file.isFile || file.length() == 0L) return null
+            return try {
+                FileInputStream(file).use { input ->
+                    BitmapFactory.decodeStream(input)
+                }.also {
+                    if (it != null) file.setLastModified(System.currentTimeMillis())
+                }
+            } catch (_: Exception) {
+                null
             }
-        } catch (_: Exception) {
-            null
         }
     }
 
@@ -46,11 +48,13 @@ class ThumbnailCache(cacheDir: File) {
                     return false
                 }
             }
-            if (!temporary.renameTo(target)) {
-                temporary.delete()
-                return false
+            synchronized(lock) {
+                if (!temporary.renameTo(target)) {
+                    temporary.delete()
+                    return false
+                }
+                evictIfNeededLocked()
             }
-            evictIfNeeded()
             true
         } catch (_: Exception) {
             temporary.delete()
@@ -59,20 +63,24 @@ class ThumbnailCache(cacheDir: File) {
     }
 
     fun clear() {
-        directory.listFiles()?.forEach { it.delete() }
+        synchronized(lock) {
+            directory.listFiles()?.forEach { it.delete() }
+        }
     }
 
-    private fun evictIfNeeded() {
-        synchronized(lock) {
-            val files = directory.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
-            var totalBytes = files.sumOf { it.length() }
-            if (files.size <= MAX_CACHE_ITEMS && totalBytes <= MAX_CACHE_BYTES) return
+    private fun evictIfNeededLocked() {
+        val files = directory.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return
+        var remainingCount = files.size
+        var totalBytes = files.sumOf { it.length() }
+        if (remainingCount <= MAX_CACHE_ITEMS && totalBytes <= MAX_CACHE_BYTES) return
 
-            val oldestFirst = files.sortedBy { it.lastModified() }
-            for (file in oldestFirst) {
-                if (files.size <= MAX_CACHE_ITEMS && totalBytes <= MAX_CACHE_BYTES) break
-                val length = file.length()
-                if (file.delete()) totalBytes -= length
+        val oldestFirst = files.sortedBy { it.lastModified() }
+        for (file in oldestFirst) {
+            if (remainingCount <= MAX_CACHE_ITEMS && totalBytes <= MAX_CACHE_BYTES) break
+            val length = file.length()
+            if (file.delete()) {
+                totalBytes -= length
+                remainingCount--
             }
         }
     }

@@ -19,7 +19,7 @@ class SettingsActivity : AppCompatActivity() {
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(38), dp(24), dp(38), dp(24))
+            setPadding(dp(28), dp(24), dp(28), dp(24))
             setBackgroundColor(Color.rgb(8, 18, 34))
         }
         scroll.addView(root)
@@ -32,16 +32,17 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(24))
         })
 
-        root.addView(settingButton("Home", true) { startActivity(Intent(this, MainActivity::class.java)); finish() })
+        root.addView(settingButton("Home", true) { finish() })
         root.addView(settingButton("Theme colour", false) { chooseTheme() })
-        root.addView(settingButton("Connection / Server", false) { startActivity(Intent(this, MainActivity::class.java)); finish() })
+        root.addView(settingButton("Connection / Server", false) { finish() })
         root.addView(settingButton("Clear saved server", false) {
             prefs.edit()
                 .remove("server_url")
                 .remove("backend_server_url")
                 .remove("server_pin")
+                .remove("embedded_server_url")
                 .apply()
-            Toast.makeText(this, "Saved server cleared", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved server cleared — returning Home will disconnect", Toast.LENGTH_SHORT).show()
         })
         root.addView(settingButton("Feedback", false) { startActivity(Intent(this, FeedbackActivity::class.java)) })
         root.addView(settingButton("Report a Bug", false) {
@@ -75,7 +76,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun chooseTheme() {
-        val colours = arrayOf("Default", "Purple", "Cyan", "Green", "Orange")
+        val colours = arrayOf("Default (Blue)", "Purple", "Cyan", "Green", "Orange")
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Theme colour")
             .setItems(colours) { _, which ->
@@ -84,7 +85,7 @@ class SettingsActivity : AppCompatActivity() {
                     2 -> "#18C7E8"
                     3 -> "#21C978"
                     4 -> "#FF9F43"
-                    else -> "#BDA4FF"
+                    else -> "#3568EE"
                 }
                 prefs.edit().putString("theme_color", value).apply()
                 Toast.makeText(this, "Theme colour saved. Return to Home to apply.", Toast.LENGTH_SHORT).show()
@@ -98,7 +99,7 @@ class SettingsActivity : AppCompatActivity() {
         isAllCaps = false
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
-        background = getDrawable(if (primary) com.photosync.uploader.R.drawable.bg_send_button else com.photosync.uploader.R.drawable.bg_outline_button)
+        background = getDrawable(if (primary) R.drawable.bg_send_button else R.drawable.bg_outline_button)
         setPadding(dp(12), 0, dp(12), 0)
         layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) }
         setOnClickListener { action() }

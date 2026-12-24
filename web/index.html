@@ -5,56 +5,529 @@
 <title>PhotoSync • Dashboard</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:#07101b;color:#f4f7ff}
-button,input,textarea{font:inherit}.app{min-height:100vh;display:flex}.side{width:272px;flex:none;background:#09121e;border-right:1px solid #1d2b40;padding:22px 16px;display:flex;flex-direction:column}.brand{padding:8px 16px 26px;font-size:30px;font-weight:800}.brand span{color:#fff}.brand b{background:linear-gradient(90deg,#4bb6ff,#9b63ff);-webkit-background-clip:text;color:transparent}.tagline{font-size:11px;color:#8191aa;margin-top:2px}.nav{display:grid;gap:6px}.nav button{border:0;background:transparent;color:#dce6f8;text-align:left;padding:14px 16px;border-radius:13px;cursor:pointer}.nav button.active{background:linear-gradient(90deg,#263e9c,#24256c);box-shadow:inset 3px 0 #55a8ff}.sideStatus{margin-top:auto;border:1px solid #29405d;background:#0f1c2d;border-radius:15px;padding:14px}.dot{display:inline-block;width:13px;height:13px;border-radius:50%;background:#1ee39a;margin-right:9px}.small{font-size:12px;color:#8291aa}.modalCard{margin:auto;width:min(520px,92vw);max-height:88vh;overflow:auto;background:#0c1725;border:1px solid #30435d;border-radius:20px;padding:20px}.side.hiddenSide{width:96px;padding-left:10px;padding-right:10px}.side.hiddenSide .navLabel{display:none}.side.hiddenSide .nav button{text-align:center;padding-left:8px;padding-right:8px}.side.hiddenSide .brand{padding-left:4px;padding-right:4px;text-align:center;font-size:22px}.side.hiddenSide .tagline{display:none}.side.hiddenSide .sideStatus{padding:10px 6px;text-align:center}.side.hiddenSide .sideStatus .statusText{display:block;font-size:10px;margin-top:5px}.main.full{width:100%}.modalCard h2{margin:0 0 14px}.qrImage{display:block;width:min(360px,80vw);height:auto;margin:10px auto;background:#fff;padding:14px;border-radius:14px}.clientRow{border:1px solid #263a55;border-radius:12px;padding:12px;margin-bottom:8px;background:#0f1b2b}.clientRow button{float:right}.main{flex:1;padding:18px;overflow:auto}.top{display:flex;gap:12px;align-items:center;margin-bottom:18px}.server,.pair{border:1px solid #2a405d;background:#0d1928;border-radius:15px;padding:12px 16px}.server{min-width:390px}.server strong{display:block}.server code{color:#d3def0;font-size:13px}.top .spacer{flex:1}.pair{display:flex;gap:8px}.pair input{width:230px;background:#0a1421;border:1px solid #31445f;color:#fff;border-radius:10px;padding:11px}.btn{border:1px solid #3c5a7c;background:linear-gradient(135deg,#2c55ff,#6647ef);color:#fff;border-radius:11px;padding:11px 17px;font-weight:750;cursor:pointer}.btn.alt{background:#132137}.btn.green{background:linear-gradient(135deg,#14b99d,#087d73)}.btn.danger{background:#361b28;color:#ffb8c5}.hero{min-height:156px;border-radius:22px;padding:30px 42px;background:linear-gradient(105deg,#7148f7,#1c55c9 72%,#18398d);position:relative;overflow:hidden}.hero:after{content:'⇄';position:absolute;right:16%;top:32px;font-size:92px;color:#dbe7ff30}.hero h1{margin:0 0 7px;font-size:32px}.hero p{margin:0;color:#e9efff;font-size:16px}.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:18px 0}.action{border:1px solid #30435d;background:#111d2d;border-radius:20px;padding:20px;display:flex;align-items:center;gap:16px;cursor:pointer}.action:nth-child(1){background:linear-gradient(135deg,#3e208e,#1d348d)}.action:nth-child(2){background:linear-gradient(135deg,#075b58,#0a3d4c)}.action:nth-child(3){background:#142031}.ico{width:58px;height:58px;border-radius:15px;display:grid;place-items:center;background:#ffffff25;font-size:27px}.action h3{margin:0 0 5px}.action p{margin:0;color:#9eabc0;font-size:13px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{border:1px solid #2a3d56;background:#0c1725;border-radius:19px;padding:16px;min-height:230px}.panelHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}.panelHead h2{font-size:18px;margin:0}.count{padding:6px 11px;border-radius:18px;background:#172840;border:1px solid #344a69;color:#a9c0df;font-size:12px}.empty{min-height:160px;border-radius:15px;background:#0f1b2b;border:1px solid #1c3048;display:grid;place-items:center;text-align:center;color:#8798b1;padding:25px}.files{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.file{border:1px solid #243750;background:#101c2b;border-radius:13px;overflow:hidden}.file img,.file video{width:100%;aspect-ratio:1;object-fit:cover}.meta{padding:10px;font-size:12px;color:#b8c5d8}.meta a{display:inline-block;margin-top:7px;color:#70b7ff}.textPanel{margin-top:18px}.textPanel textarea{width:100%;min-height:46px;max-height:220px;resize:none;background:#091421;border:1px solid #2b405b;color:#fff;border-radius:12px;padding:12px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.activity{margin-top:18px}.modal{position:fixed;inset:0;background:#02060de8;display:flex;flex-direction:column;z-index:50}.hidden{display:none!important}.modalTop{padding:12px;display:flex;justify-content:center;gap:8px}.viewer{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto}.viewer img{max-width:92vw;max-height:85vh}.viewer video{max-width:92vw;max-height:85vh}.viewer iframe{width:92vw;height:85vh;border:0;background:white}@media(max-width:950px){.side{width:210px}.actions{grid-template-columns:1fr}.cols{grid-template-columns:1fr}.top{flex-wrap:wrap}.server{min-width:0;flex:1}.pair{width:100%}.pair input{flex:1}}
+button,input,textarea{font:inherit}.app{min-height:100vh;display:flex}.side{width:272px;flex:none;background:#09121e;border-right:1px solid #1d2b40;padding:22px 16px;display:flex;flex-direction:column}.brand{padding:8px 16px 26px;font-size:30px;font-weight:800}.brand span{color:#fff}.brand b{background:linear-gradient(90deg,#4bb6ff,#9b63ff);-webkit-background-clip:text;color:transparent}.tagline{font-size:11px;color:#8191aa;margin-top:2px}.nav{display:grid;gap:6px}.nav button{border:0;background:transparent;color:#dce6f8;text-align:left;padding:14px 16px;border-radius:13px;cursor:pointer}.nav button.active{background:linear-gradient(90deg,#263e9c,#24256c);box-shadow:inset 3px 0 #55a8ff}.sideStatus{margin-top:auto;border:1px solid #29405d;background:#0f1c2d;border-radius:15px;padding:14px}.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#1ee39a;margin-right:9px}.dot.warn{background:#f5b942}.dot.err{background:#ff5c72}.small{font-size:12px;color:#8291aa}.statusBanner{margin-bottom:12px;padding:10px 14px;border-radius:12px;border:1px solid #2d4566;background:#102033;font-size:13px;color:#dbe8ff;display:none}.statusBanner.show{display:block}.statusBanner.err{border-color:#7d2e3d;background:#2f141d;color:#ffc4cf}.statusBanner.ok{border-color:#1c6d56;background:#0e2a23;color:#a8f7dc}.modalCard{margin:auto;width:min(520px,92vw);max-height:88vh;overflow:auto;background:#0c1725;border:1px solid #30435d;border-radius:20px;padding:20px}.side.hiddenSide{width:96px;padding-left:10px;padding-right:10px}.side.hiddenSide .navLabel{display:none}.side.hiddenSide .nav button{text-align:center;padding-left:8px;padding-right:8px}.side.hiddenSide .brand{padding-left:4px;padding-right:4px;text-align:center;font-size:22px}.side.hiddenSide .tagline{display:none}.side.hiddenSide .sideStatus{padding:10px 6px;text-align:center}.side.hiddenSide .sideStatus .statusText{display:block;font-size:10px;margin-top:5px}.main.full{width:100%}.modalCard h2{margin:0 0 14px}.qrImage{display:block;width:min(360px,80vw);height:auto;margin:10px auto;background:#fff;padding:14px;border-radius:14px}.clientRow{border:1px solid #263a55;border-radius:12px;padding:12px;margin-bottom:8px;background:#0f1b2b;display:flex;align-items:center;justify-content:space-between;gap:10px}.clientMeta{min-width:0;overflow:hidden;text-overflow:ellipsis}.main{flex:1;padding:18px;overflow:auto}.top{display:flex;gap:12px;align-items:center;margin-bottom:14px}.server{border:1px solid #2a405d;background:#0d1928;border-radius:15px;padding:12px 16px;min-width:300px}.server strong{display:block}.server code{color:#d3def0;font-size:13px}.top .spacer{flex:1}.btn{border:1px solid #3c5a7c;background:linear-gradient(135deg,#2c55ff,#6647ef);color:#fff;border-radius:11px;padding:11px 17px;font-weight:700;cursor:pointer}.btn:disabled{opacity:.55;cursor:not-allowed}.btn.alt{background:#132137}.btn.green{background:linear-gradient(135deg,#14b99d,#087d73)}.btn.danger{background:#361b28;color:#ffb8c5}.hero{min-height:146px;border-radius:22px;padding:28px 36px;background:linear-gradient(105deg,#7148f7,#1c55c9 72%,#18398d);position:relative;overflow:hidden}.hero:after{content:'⇄';position:absolute;right:12%;top:28px;font-size:88px;color:#dbe7ff30}.hero h1{margin:0 0 7px;font-size:30px}.hero p{margin:0;color:#e9efff;font-size:15px}.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:18px 0}.action{border:1px solid #30435d;background:#111d2d;border-radius:20px;padding:20px;display:flex;align-items:center;gap:16px;cursor:pointer;color:#f4f7ff;text-align:left}.action:nth-child(1){background:linear-gradient(135deg,#3e208e,#1d348d)}.action:nth-child(2){background:linear-gradient(135deg,#075b58,#0a3d4c)}.action:nth-child(3){background:#142031}.ico{width:54px;height:54px;border-radius:15px;display:grid;place-items:center;background:#ffffff25;font-size:25px;flex:none}.action h3{margin:0 0 5px}.action p{margin:0;color:#9eabc0;font-size:13px}.queue{display:grid;gap:8px;margin-bottom:16px}.uploadRow{border:1px solid #2b405b;background:#0e1b2b;border-radius:12px;padding:10px 12px;display:grid;gap:6px}.uploadRowHead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}.progress{height:8px;background:#22334b;border-radius:8px;overflow:hidden}.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4bb6ff,#9b63ff)}.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{border:1px solid #2a3d56;background:#0c1725;border-radius:19px;padding:16px;min-height:220px}.panelHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px;gap:8px}.panelHead h2{font-size:18px;margin:0}.count{padding:6px 11px;border-radius:18px;background:#172840;border:1px solid #344a69;color:#a9c0df;font-size:12px}.empty{min-height:140px;border-radius:15px;background:#0f1b2b;border:1px solid #1c3048;display:grid;place-items:center;text-align:center;color:#8798b1;padding:20px}.files{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.file{border:1px solid #243750;background:#101c2b;border-radius:13px;overflow:hidden;cursor:pointer}.file img,.file video{width:100%;aspect-ratio:1;object-fit:cover;display:block}.fileIcon{aspect-ratio:1;display:grid;place-items:center;font-size:44px;background:#0b1420}.meta{padding:10px;font-size:12px;color:#b8c5d8;word-break:break-word}.meta a{display:inline-block;margin-top:7px;color:#70b7ff}.textPanel{margin-top:18px}.textPanel textarea{width:100%;min-height:46px;max-height:220px;resize:none;background:#091421;border:1px solid #2b405b;color:#fff;border-radius:12px;padding:12px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}.activity{margin-top:18px}.textPreview{margin-top:8px;padding:10px;border-radius:10px;border:1px solid #273b56;background:#091421;white-space:pre-wrap;max-height:200px;overflow:auto;color:#d6e3f7}.modal{position:fixed;inset:0;background:#02060de8;display:flex;flex-direction:column;z-index:50}.hidden{display:none!important}.modalTop{padding:12px;display:flex;justify-content:center;gap:8px;flex-wrap:wrap}.viewer{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;padding:16px}.viewer img{max-width:92vw;max-height:85vh;transform-origin:center}.viewer video{max-width:92vw;max-height:85vh}.viewer iframe{width:92vw;height:85vh;border:0;background:white}.pinCodeBox{font-size:26px;font-weight:800;letter-spacing:6px;padding:12px;border-radius:12px;background:#091421;border:1px solid #30435d;text-align:center;color:#72bcff;margin:10px 0}@media(max-width:950px){.side{width:200px}.actions{grid-template-columns:1fr}.cols{grid-template-columns:1fr}.top{flex-wrap:wrap}.server{min-width:0;flex:1}}@media(max-width:640px){.app{flex-direction:column}.side{width:100%;border-right:0;border-bottom:1px solid #1d2b40}.nav{grid-template-columns:repeat(3,1fr)}.nav button{text-align:center;padding:10px 8px;font-size:12px}.sideStatus{margin-top:12px}}
 </style></head>
 <body><div class="app">
 <aside id="side" class="side"><div class="brand"><span>photo</span><b>sync</b><div class="tagline">Share. Sync. Simple.</div></div>
-<nav class="nav"><button class="active"><span class="navIcon">⌂</span> <span class="navLabel">Dashboard</span></button><button id="sendNav"><span class="navIcon">➤</span> <span class="navLabel">Send Files</span></button><button id="receiveNav"><span class="navIcon">⇩</span> <span class="navLabel">Receive Files</span></button><button id="textNav"><span class="navIcon">▢</span> <span class="navLabel">Text Chat</span></button><button id="connectedNav"><span class="navIcon">▯</span> <span class="navLabel">Connected Phones</span></button><button id="webClientsNav"><span class="navIcon">▱</span> <span class="navLabel">Web Clients</span></button><button id="settingsNav"><span class="navIcon">⚙</span> <span class="navLabel">Settings</span></button></nav>
-<div class="sideStatus"><span class="dot"></span><b>Server Running</b><div class="small statusText" id="sideStatus">Ready to receive files</div></div><div class="small" style="text-align:center;margin-top:18px">v1.0.0</div></aside>
-<main id="main" class="main"><div class="top"><div class="server"><b>🛜　Local Server</b><br><code id="serverAddress">Loading…</code></div><button class="btn alt" id="copyAddress">▣</button><button class="btn alt" id="showQr">▦　Show QR</button><div class="spacer"></div><button class="btn" id="pairBtn">🔑　Pair Device</button><button class="btn alt" id="menuToggle" title="Show or hide side menu">⋮</button></div>
+<nav class="nav"><button class="active" data-nav="dashboard"><span class="navIcon">⌂</span> <span class="navLabel">Dashboard</span></button><button id="sendNav"><span class="navIcon">➤</span> <span class="navLabel">Send Files</span></button><button id="receiveNav"><span class="navIcon">⇩</span> <span class="navLabel">Receive Files</span></button><button id="textNav"><span class="navIcon">▢</span> <span class="navLabel">Text Chat</span></button><button id="connectedNav"><span class="navIcon">▯</span> <span class="navLabel">Connected Phones</span></button><button id="webClientsNav"><span class="navIcon">▱</span> <span class="navLabel">Web Clients</span></button><button id="settingsNav"><span class="navIcon">⚙</span> <span class="navLabel">Settings</span></button></nav>
+<div class="sideStatus"><span class="dot" id="statusDot"></span><b>Server Running</b><div class="small statusText" id="sideStatus">Ready to receive files</div></div><div class="small" style="text-align:center;margin-top:18px">v1.0.0</div></aside>
+<main id="main" class="main"><div class="top"><div class="server"><b>Local Server</b><br><code id="serverAddress">Loading…</code></div><button class="btn alt" id="copyAddress" title="Copy server address">Copy</button><button class="btn alt" id="showQr">Show QR</button><div class="spacer"></div><button class="btn" id="pairBtn">Pair Device</button><button class="btn alt" id="menuToggle" title="Show or hide side menu">⋮</button></div>
+<div id="statusBanner" class="statusBanner" role="status"></div>
 <section class="hero"><h1>Transfer Files Between Devices</h1><p>Send photos, videos, documents and more — fast and secure.</p></section>
-<section class="actions"><div class="action" id="selectFiles"><div class="ico">▤</div><div><h3>Select Files</h3><p>Choose files to send to your phone</p></div><b>›</b></div><div class="action" id="receiveFiles"><div class="ico">⇩</div><div><h3>Receive Files</h3><p>Get files from your phone</p></div><b>›</b></div><div class="action" id="sendTextAction"><div class="ico">☁</div><div><h3>Send Text</h3><p>Send text messages instantly</p></div><b>›</b></div></section>
-<section class="cols"><div class="panel"><div class="panelHead"><h2>▯　Connected Phones</h2><span class="count" id="phoneCount">0 device</span></div><div id="phones" class="empty">No phones connected.<br><span>Open PhotoSync on your phone and pair it to start sharing files.</span></div></div>
-<div class="panel"><div class="panelHead"><h2>▱　Web Clients</h2><span class="count">This Browser</span></div><div id="webClients" class="empty">Loading web clients…</div></div></section>
-<section class="cols activity"><div class="panel"><div class="panelHead"><h2>⇧　Sent Files</h2><button class="btn alt" id="sentAll">View All</button></div><div id="sent" class="files"></div></div>
-<div class="panel"><div class="panelHead"><h2>⇩　Received Files</h2><button class="btn alt" id="receivedAll">View All</button></div><div id="received" class="files"></div></div></section>
-<section class="panel textPanel" id="textPanel"><div class="panelHead"><h2>▢　Text / Clipboard Sync</h2></div><textarea id="textInput" rows="1" placeholder="Type or paste text here…"></textarea><div class="row"><button class="btn alt" id="pasteText">Paste Text</button><button class="btn alt" id="pasteImage">Paste Image</button><button class="btn" id="sendText">Send Text</button><button class="btn alt" id="receiveText">Receive</button><button class="btn danger" id="clearText">Clear</button><span class="small" id="textMsg"></span></div><div id="textReceived" class="small" style="margin-top:12px"></div></section>
+<section class="actions"><button type="button" class="action" id="selectFiles"><div class="ico">▤</div><div><h3>Select Files</h3><p>Choose files to send to your phone</p></div><b>›</b></button><button type="button" class="action" id="receiveFiles"><div class="ico">⇩</div><div><h3>Receive Files</h3><p>Get files from your phone</p></div><b>›</b></button><button type="button" class="action" id="sendTextAction"><div class="ico">☁</div><div><h3>Send Text</h3><p>Send text messages instantly</p></div><b>›</b></button></section>
+<div id="uploadQueue" class="queue"></div>
+<section class="cols"><div class="panel"><div class="panelHead"><h2>Connected Phones</h2><span class="count" id="phoneCount">0 devices</span></div><div id="phones" class="empty">No phones connected.<br><span>Open PhotoSync on your phone and pair it to start sharing files.</span></div></div>
+<div class="panel"><div class="panelHead"><h2>Web Clients</h2><span class="count">This Browser</span></div><div id="webClients" class="empty">Pair this browser to view active web clients.</div></div></section>
+<section class="cols activity"><div class="panel"><div class="panelHead"><h2>Sent Files</h2><button class="btn alt" id="sentAll">View All</button></div><div id="sent" class="files"></div></div>
+<div class="panel"><div class="panelHead"><h2>Received Files</h2><button class="btn alt" id="receivedAll">View All</button></div><div id="received" class="files"></div></div></section>
+<section class="panel textPanel" id="textPanel"><div class="panelHead"><h2>Text / Clipboard Sync</h2></div><textarea id="textInput" rows="1" placeholder="Type or paste text here…"></textarea><div class="row"><button class="btn alt" id="pasteText">Paste Text</button><button class="btn alt" id="pasteImage">Paste Image</button><button class="btn" id="sendText">Send Text</button><button class="btn alt" id="receiveText">Receive</button><button class="btn danger" id="clearText">Clear</button><span class="small" id="textMsg"></span></div><div id="textReceived" class="small" style="margin-top:12px"></div></section>
 <input id="fileInput" type="file" multiple hidden></main></div>
 <div id="modal" class="modal hidden"><div class="modalTop"><button class="btn" id="zoomOut">−</button><button class="btn" id="zoomReset">100%</button><button class="btn" id="zoomIn">+</button><a class="btn" id="download" download>Download</a><button class="btn danger" id="close">Close</button></div><div id="viewer" class="viewer"></div></div>
-<div id="qrModal" class="modal hidden"><div class="modalCard"><h2>PC Server QR Pairing</h2><p class="small">Scan this QR from PhotoSync on your Android phone. It contains the PC server address and current PC pairing PIN.</p><img id="qrImage" class="qrImage" alt="PhotoSync PC server QR"><div class="row"><button class="btn" id="refreshQr">Refresh QR</button><button class="btn alt" id="closeQr">Close</button></div></div></div>
-<div id="settingsModal" class="modal hidden"><div class="modalCard"><h2>Server Settings</h2><div class="small">PC server address</div><p><code id="settingsAddress"></code></p><p class="small">The PC pairing PIN is intentionally hidden here. Use Scan QR from the Android app for automatic pairing, or fetch the PIN inside the app.</p><div class="row"><button class="btn" id="refreshServerPin">Generate New PIN</button><button class="btn alt" id="closeSettings">Close</button></div></div></div>
-<div id="pinModal" class="modal hidden"><div class="modalCard"><h2>Pair Selected Phone</h2><p class="small" id="pinTarget">Enter the 6-digit PIN shown on the selected phone.</p><input id="pinInput" inputmode="numeric" maxlength="6" placeholder="6-digit PC Server PIN" style="width:100%;background:#091421;border:1px solid #31445f;color:#fff;border-radius:10px;padding:12px"><div class="row"><button class="btn" id="pairGo">Pair Device</button><button class="btn alt" id="closePin">Cancel</button></div><div class="small" id="pinError"></div></div></div>
+<div id="qrModal" class="modal hidden"><div class="modalCard"><h2>PC Server QR Pairing</h2><p class="small">Scan this QR from PhotoSync on your Android phone. It contains the PC server address and current PC Server PIN.</p><div id="qrPinBox" class="pinCodeBox hidden"></div><img id="qrImage" class="qrImage" alt="PhotoSync PC server QR"><div id="qrError" class="small" style="color:#ffb8c5"></div><div class="row"><button class="btn" id="refreshQr">Refresh QR</button><button class="btn alt" id="closeQr">Close</button></div></div></div>
+<div id="settingsModal" class="modal hidden"><div class="modalCard"><h2>Server Settings</h2><div class="small">PC server address</div><p><code id="settingsAddress"></code></p><div class="small">Current PC Server PIN (visible on PC host / after pairing)</div><div id="settingsPinBox" class="pinCodeBox">—</div><div class="small" id="settingsNote"></div><div class="row"><button class="btn" id="refreshServerPin">Generate New PIN</button><button class="btn alt" id="closeSettings">Close</button></div></div></div>
+<div id="pinModal" class="modal hidden"><div class="modalCard"><h2>Pair Selected Phone</h2><p class="small" id="pinTarget">Enter the 6-digit PC Server PIN shown on the PC dashboard or server console.</p><input id="pinInput" type="password" inputmode="numeric" maxlength="6" placeholder="6-digit PC Server PIN" style="width:100%;background:#091421;border:1px solid #31445f;color:#fff;border-radius:10px;padding:12px"><div class="row"><button class="btn" id="pairGo">Pair Device</button><button class="btn alt" id="closePin">Cancel</button></div><div class="small" id="pinError" style="margin-top:8px;color:#ffb8c5"></div></div></div>
 <script>
-const $=id=>document.getElementById(id),input=$('fileInput');let cid='',paired='',selectedDeviceId='',selectedDeviceIp='',pending=null,items={sent:[],received:[]};
-async function session(){if(cid)return;let r=await fetch('/web-client/session',{method:'POST',cache:'no-store'});if(!r.ok)throw Error('Session failed');cid=(await r.json()).web_client_id}
+const $=id=>document.getElementById(id),input=$('fileInput');
+const ORIGIN_KEY=location.origin;
+let cid=localStorage.getItem('photosync_cid:'+ORIGIN_KEY)||'';
+let sessionToken=localStorage.getItem('photosync_session:'+ORIGIN_KEY)||'';
+let paired='',selectedDeviceId='',selectedDeviceIp='',pending=null,items={sent:[],received:[]};
+let showAll={sent:false,received:false};
+let lastPhonesSig='',lastClientsSig='',lastFilesSig={sent:'',received:''};
+let zoom=1,statusTimer=null;
+
+function saveClientId(id){cid=id||'';if(cid)localStorage.setItem('photosync_cid:'+ORIGIN_KEY,cid);else localStorage.removeItem('photosync_cid:'+ORIGIN_KEY)}
+function saveToken(t){sessionToken=t||'';if(sessionToken)localStorage.setItem('photosync_session:'+ORIGIN_KEY,sessionToken);else localStorage.removeItem('photosync_session:'+ORIGIN_KEY)}
+function authHeaders(extra={}){const h={...extra};if(sessionToken)h['X-PhotoSync-Session']=sessionToken;return h}
+function authFetch(url,opts={}){return fetch(url,{...opts,cache:opts.cache||'no-store',credentials:'include',headers:authHeaders(opts.headers||{})})}
+function fileUrl(url){if(!url)return '';const sep=url.includes('?')?'&':'?';return sessionToken?url+sep+'session='+encodeURIComponent(sessionToken):url}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function fmt(n){n=Number(n)||0;let u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<3){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
-async function load(){try{await session();const a=await fetch('/connections',{cache:'no-store'});if(!a.ok)throw Error('Connections request failed ('+a.status+')');const co=await a.json();window.__lastDevices=co.devices||[];$('serverAddress').textContent=location.origin;$('phoneCount').textContent=(co.devices.length||0)+' device'+(co.devices.length===1?'':'s');$('phones').className=co.devices.length?'':'empty';if(!co.devices.length)$('phones').innerHTML='No phones connected.<br><span>Open PhotoSync on your phone and connect it to this PC server.</span>';else{$('phones').innerHTML=co.devices.map(d=>'<div class="clientRow">📱 <b>'+esc(d.device_id||d.id)+'</b><br><span class="small">'+esc(d.ip||'unknown')+'</span><button class="btn" onclick="selectPhone(\''+esc(d.device_id||d.id)+'\',\''+esc(d.ip||'')+'\')">'+(selectedDeviceId===String(d.device_id||d.id)?'Selected':'Select & Pair')+'</button></div>').join('')} }catch(e){$('sideStatus').textContent='PC server connection error: '+(e.message||'network error');return}try{const c=await fetch('/web-client/state?web_client_id='+encodeURIComponent(cid),{cache:'no-store'});if(c.ok){const st=await c.json();paired=st.paired_device_id||'';items.sent=st.sent||[];items.received=st.received||[];render('sent',items.sent);render('received',items.received)}else{$('sideStatus').textContent='Phone connected; browser pairing session needs repair ('+c.status+')'}}catch(e){$('sideStatus').textContent='Phone connected; transfer history unavailable'}try{const w=await fetch('/web-clients',{cache:'no-store'});if(w.ok){const wc=await w.json();renderWebClients(wc.clients||[])}else renderWebClients([])}catch(e){renderWebClients([])}if(window.__lastDevices.length)$('sideStatus').textContent=paired?'Paired and ready':'Phone connected — pair this browser';else $('sideStatus').textContent='No phone connected to PC server'}
-function selectPhone(device_id,ip){selectedDeviceId=device_id;selectedDeviceIp=ip||'';$('pinTarget').textContent='Enter the 6-digit PC Server PIN used by the Android app to connect to this PC.';$('pinInput').value='';$('pinError').textContent='';$('pinModal').classList.remove('hidden');setTimeout(()=>$('pinInput').focus(),50);$('sideStatus').textContent='Phone selected — enter the PC Server PIN'}
-async function pairPhone(device_id,ip,pin){selectedDeviceId=device_id;selectedDeviceIp=ip||selectedDeviceIp||'';pin=(pin||$('pinInput').value||'').trim();if(!/^\d{6}$/.test(pin)){$('pinError').textContent='Enter the 6-digit PC Server PIN';$('pinInput').focus();return}if(!selectedDeviceIp){alert('Phone IP is unavailable; select the phone again.');return}const headers={'X-PhotoSync-Pair-PIN':pin,'X-PhotoSync-Device-IP':selectedDeviceIp,'X-PhotoSync-Device-ID':device_id,'X-PhotoSync-Web-Client-ID':cid};let r=await fetch('/web-client/pair',{method:'POST',headers,body:new URLSearchParams({web_client_id:cid,device_id:device_id}),cache:'no-store'});let d=await r.json().catch(()=>({}));if(r.status===202&&d.request_id){$('pinError').textContent='Pairing request sent. Tap Allow on the phone…';$('sideStatus').textContent='Waiting for phone approval…';pending=d.request_id;await pollPairing(d.request_id,device_id);return}if(!r.ok){$('pinError').textContent=d.hint?(d.detail||d.message||'Pairing failed')+' — '+d.hint:(d.detail||d.message||'Pairing failed');$('sideStatus').textContent='Pairing failed';return}paired=device_id;$('pinInput').value='';$('pinModal').classList.add('hidden');$('sideStatus').textContent='Paired ✓';load()}
-async function pollPairing(requestId,device_id){const deadline=Date.now()+120000;while(Date.now()<deadline){await new Promise(r=>setTimeout(r,1000));const r=await fetch('/web-client/pair-status?request_id='+encodeURIComponent(requestId)+'&web_client_id='+encodeURIComponent(cid)+'&device_id='+encodeURIComponent(device_id),{cache:'no-store'});const d=await r.json().catch(()=>({}));if(r.status===202){$('pinError').textContent='Pairing request pending — tap Allow on the phone…';continue}if(!r.ok){$('pinError').textContent=d.detail||d.message||'Pairing failed';$('sideStatus').textContent='Pairing failed';return}paired=device_id;pending=null;$('pinInput').value='';$('pinModal').classList.add('hidden');$('sideStatus').textContent='Paired ✓';await load();return}$('pinError').textContent='Pairing timed out. Check the PC Server PIN and ensure the phone is connected to this PC server.'}
-function renderWebClients(clients){const box=$('webClients');if(!clients.length){box.className='empty';box.innerHTML='No web clients yet.<br><span>This browser will appear here after a web session is created.</span>';return}box.className='';box.innerHTML=clients.map(c=>'<div class="clientRow"><b>'+esc(c.web_client_id.slice(0,12))+'…</b><br><span class="small">'+(c.active?'Paired to '+esc(c.paired_device_id):'Not paired')+' · Sent '+c.sent_count+' · Received '+c.received_count+'</span><button class="btn danger" onclick="disconnectWebClient(\''+esc(c.web_client_id)+'\')">Disconnect</button></div>').join('')}
-async function disconnectWebClient(id){let fd=new URLSearchParams({web_client_id:id});let r=await fetch('/web-client/disconnect',{method:'POST',body:fd});if(!r.ok)alert('Unable to disconnect web client');load()}
-function render(id,a){let g=$(id);if(!a.length){g.innerHTML='<div class="empty" style="grid-column:1/-1;min-height:130px">No files yet.</div>';return}g.innerHTML=a.slice(0,6).map((p,i)=>'<div class="file">'+(p.type==='image'?'<img src="'+esc(p.url)+'?web_client_id='+encodeURIComponent(cid)+'">':p.type==='video'?'<video src="'+esc(p.url)+'?web_client_id='+encodeURIComponent(cid)+'" muted controls></video>':'<div style="aspect-ratio:1;display:grid;place-items:center;font-size:46px">📄</div>')+'<div class="meta">'+esc(p.filename)+'<br>'+fmt(p.size)+'<br><a href="'+esc(p.url)+'?web_client_id='+encodeURIComponent(cid)+'" download>Download</a></div></div>').join('')}
-function openText(){ $('textPanel').scrollIntoView({behavior:'smooth'}) }
-window.__lastDevices=[]
-$('selectFiles').onclick=()=>input.click();$('sendNav').onclick=()=>input.click();$('receiveFiles').onclick=()=>$('receivedAll').scrollIntoView({behavior:'smooth'});$('sendTextAction').onclick=openText;$('textNav').onclick=openText;
-input.onchange=async()=>{for(const f of input.files){if(!paired){alert('Upload failed: pair a phone with this browser first.');break}try{let fd=new FormData();fd.append('file',f);fd.append('source','web');fd.append('web_client_id',cid);fd.append('target_device_id',paired);let r=await fetch('/upload',{method:'POST',body:fd,cache:'no-store'});let d=await r.json().catch(()=>({}));if(!r.ok){alert('Upload failed ('+r.status+'): '+(d.detail||d.message||r.statusText));break}}catch(e){alert('Upload failed: '+(e.message||'network error'));break}}input.value='';await load()};
-$('pairBtn').onclick=()=>{const devices=window.__lastDevices||[];if(selectedDeviceId)selectPhone(selectedDeviceId,selectedDeviceIp);else if(devices.length===1)selectPhone(devices[0].device_id,devices[0].ip);else{$('sideStatus').textContent='Select a phone first';$('phones').scrollIntoView({behavior:'smooth'});return}};$('pairGo').onclick=async()=>{if(!selectedDeviceId){$('pinError').textContent='Select a phone first';return}await pairPhone(selectedDeviceId,selectedDeviceIp,$('pinInput').value)};$('closePin').onclick=()=>{$('pinModal').classList.add('hidden')};$('pinInput').onkeydown=e=>{if(e.key==='Enter')$('pairGo').click()};$('menuToggle').onclick=()=>{$('side').classList.toggle('hiddenSide');$('main').classList.toggle('full')};
-$('copyAddress').onclick=()=>navigator.clipboard?.writeText($('serverAddress').textContent);
-function showQr(){ $('qrImage').src='/api/server-qr?t='+Date.now();$('qrModal').classList.remove('hidden') }
-$('showQr').onclick=showQr;$('refreshQr').onclick=showQr;$('closeQr').onclick=()=>$('qrModal').classList.add('hidden');
-$('settingsNav').onclick=async()=>{$('settingsAddress').textContent=location.origin;$('settingsModal').classList.remove('hidden')};
+function fmt(n){n=Number(n)||0;let u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
+
+function notify(msg,kind=''){
+  const b=$('statusBanner');
+  b.textContent=msg||'';
+  b.className='statusBanner'+(msg?' show':'')+(kind?' '+kind:'');
+  if(statusTimer)clearTimeout(statusTimer);
+  if(msg&&kind!=='err')statusTimer=setTimeout(()=>{b.classList.remove('show')},4000);
+}
+function setSideStatus(text,dotClass=''){
+  $('sideStatus').textContent=text;
+  $('statusDot').className='dot'+(dotClass?' '+dotClass:'');
+}
+async function copyText(text){
+  try{
+    if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text)}
+    else{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();if(!ok)throw Error('Copy command blocked')}
+    return true;
+  }catch(e){return false}
+}
+
+async function session(){
+  if(cid)return;
+  let r=await fetch('/web-client/session',{method:'POST',cache:'no-store',credentials:'include'});
+  if(!r.ok)throw Error('Session creation failed ('+r.status+')');
+  const data=await r.json();
+  saveClientId(data.web_client_id);
+}
+
+async function load(){
+  try{
+    await session();
+    const a=await fetch('/connections',{cache:'no-store',credentials:'include'});
+    if(!a.ok)throw Error('Connections request failed ('+a.status+')');
+    const co=await a.json();
+    const devs=co.devices||[];
+    window.__lastDevices=devs;
+    $('serverAddress').textContent=location.origin;
+    $('phoneCount').textContent=devs.length+' device'+(devs.length===1?'':'s');
+    const phoneSig=JSON.stringify(devs)+'|'+selectedDeviceId+'|'+paired;
+    if(phoneSig!==lastPhonesSig){
+      lastPhonesSig=phoneSig;
+      renderPhones(devs);
+    }
+  }catch(e){
+    setSideStatus('PC server connection error: '+(e.message||'network error'),'err');
+    return;
+  }
+  try{
+    const c=await authFetch('/web-client/state?web_client_id='+encodeURIComponent(cid));
+    if(c.status===401){
+      paired='';
+      saveToken('');
+      items={sent:[],received:[]};
+      render('sent',[]);render('received',[]);
+      renderWebClients([]);
+      setSideStatus('Session expired — pair this browser again','warn');
+      return;
+    }
+    if(c.ok){
+      const st=await c.json();
+      paired=st.paired_device_id||'';
+      if(!paired&&sessionToken)saveToken('');
+      items.sent=st.sent||[];
+      items.received=st.received||[];
+      const sSig=JSON.stringify(items.sent)+'|'+showAll.sent;
+      const rSig=JSON.stringify(items.received)+'|'+showAll.received;
+      if(sSig!==lastFilesSig.sent){lastFilesSig.sent=sSig;render('sent',items.sent)}
+      if(rSig!==lastFilesSig.received){lastFilesSig.received=rSig;render('received',items.received)}
+    }else{
+      setSideStatus('Browser state unavailable ('+c.status+')','warn');
+    }
+  }catch(e){
+    setSideStatus('Transfer history unavailable','warn');
+  }
+  if(paired){
+    try{
+      const w=await authFetch('/web-clients');
+      if(w.ok){const wc=await w.json();const list=wc.clients||[];const sig=JSON.stringify(list);if(sig!==lastClientsSig){lastClientsSig=sig;renderWebClients(list)}}
+      else renderWebClients([]);
+    }catch(e){renderWebClients([])}
+  }else{
+    if(lastClientsSig!=='[]'){lastClientsSig='[]';renderWebClients([])}
+  }
+  if(window.__lastDevices.length){
+    setSideStatus(paired?'Paired and ready':'Phone connected — pair this browser',paired?'':'warn');
+  }else{
+    setSideStatus('No phone connected to PC server','warn');
+  }
+}
+
+function renderPhones(devs){
+  const box=$('phones');
+  if(!devs.length){
+    box.className='empty';
+    box.innerHTML='No phones connected.<br><span>Open PhotoSync on your phone and connect it to this PC server.</span>';
+    return;
+  }
+  box.className='';
+  box.innerHTML='';
+  devs.forEach(d=>{
+    const did=String(d.device_id||d.id||'');
+    const ip=String(d.ip||'unknown');
+    const row=document.createElement('div');
+    row.className='clientRow';
+    const meta=document.createElement('div');
+    meta.className='clientMeta';
+    meta.innerHTML='<b>'+esc(did)+'</b><br><span class="small">'+esc(ip)+(did===paired?' · Paired ✓':'')+'</span>';
+    const btn=document.createElement('button');
+    btn.className='btn'+(did===paired?' green':'');
+    btn.textContent=did===paired?'Paired':selectedDeviceId===did?'Selected':'Select & Pair';
+    btn.onclick=()=>selectPhone(did,ip);
+    row.appendChild(meta);
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+
+function selectPhone(device_id,ip){
+  selectedDeviceId=device_id;
+  selectedDeviceIp=ip||'';
+  $('pinTarget').textContent='Enter the 6-digit PC Server PIN shown on the PC dashboard (localhost) or server console.';
+  $('pinInput').value='';
+  $('pinError').textContent='';
+  $('pinModal').classList.remove('hidden');
+  setTimeout(()=>$('pinInput').focus(),50);
+  setSideStatus('Phone selected — enter PC Server PIN','warn');
+}
+
+async function pairPhone(device_id,ip,pin){
+  selectedDeviceId=device_id;
+  selectedDeviceIp=ip||selectedDeviceIp||'';
+  pin=(pin||$('pinInput').value||'').trim();
+  if(!/^\d{6}$/.test(pin)){$('pinError').textContent='Enter the 6-digit PC Server PIN';$('pinInput').focus();return}
+  const headers=authHeaders({'X-PhotoSync-Pair-PIN':pin,'X-PhotoSync-Device-ID':device_id,'X-PhotoSync-Web-Client-ID':cid});
+  if(selectedDeviceIp)headers['X-PhotoSync-Device-IP']=selectedDeviceIp;
+  $('pairGo').disabled=true;
+  try{
+    let r=await fetch('/web-client/pair',{method:'POST',headers,credentials:'include',body:new URLSearchParams({web_client_id:cid,device_id:device_id}),cache:'no-store'});
+    let d=await r.json().catch(()=>({}));
+    if(r.status===202&&d.request_id){
+      $('pinError').textContent='Pairing request sent. Tap Allow on the phone…';
+      pending=d.request_id;
+      await pollPairing(d.request_id,device_id);
+      return;
+    }
+    if(!r.ok){
+      $('pinError').textContent=d.detail||d.message||'Pairing failed';
+      setSideStatus('Pairing failed','err');
+      return;
+    }
+    const tok=r.headers.get('X-PhotoSync-Session')||d.session_token||'';
+    if(tok)saveToken(tok);
+    paired=device_id;
+    $('pinInput').value='';
+    $('pinModal').classList.add('hidden');
+    notify('Paired with '+device_id,'ok');
+    lastPhonesSig='';lastClientsSig='';lastFilesSig={sent:'',received:''};
+    await load();
+  }catch(e){
+    $('pinError').textContent='Network error: '+(e.message||'unable to reach server');
+  }finally{
+    $('pairGo').disabled=false;
+  }
+}
+
+async function pollPairing(requestId,device_id){
+  const deadline=Date.now()+120000;
+  while(Date.now()<deadline){
+    await new Promise(r=>setTimeout(r,1000));
+    const r=await authFetch('/web-client/pair-status?request_id='+encodeURIComponent(requestId)+'&web_client_id='+encodeURIComponent(cid)+'&device_id='+encodeURIComponent(device_id));
+    const d=await r.json().catch(()=>({}));
+    if(r.status===202){$('pinError').textContent='Pairing request pending…';continue}
+    if(!r.ok){$('pinError').textContent=d.detail||d.message||'Pairing failed';return}
+    const tok=r.headers.get('X-PhotoSync-Session')||d.session_token||'';
+    if(tok)saveToken(tok);
+    paired=device_id;pending=null;$('pinInput').value='';$('pinModal').classList.add('hidden');
+    notify('Paired with '+device_id,'ok');
+    await load();return;
+  }
+  $('pinError').textContent='Pairing timed out. Check the PC Server PIN and phone connection.';
+}
+
+function renderWebClients(clients){
+  const box=$('webClients');
+  if(!clients.length){
+    box.className='empty';
+    box.innerHTML=paired?'No active clients found.':'Not paired yet.<br><span>Pair this browser to manage web sessions.</span>';
+    return;
+  }
+  box.className='';
+  box.innerHTML='';
+  clients.forEach(c=>{
+    const row=document.createElement('div');
+    row.className='clientRow';
+    const meta=document.createElement('div');
+    meta.className='clientMeta';
+    meta.innerHTML='<b>'+esc(String(c.web_client_id||'').slice(0,12))+'…</b><br><span class="small">'+(c.active?'Paired to '+esc(c.paired_device_id):'Not paired')+' · Sent '+c.sent_count+' · Received '+c.received_count+'</span>';
+    const btn=document.createElement('button');
+    btn.className='btn danger';
+    btn.textContent='Disconnect';
+    btn.onclick=()=>disconnectWebClient(c.web_client_id);
+    row.appendChild(meta);
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+
+async function disconnectWebClient(id){
+  let fd=new URLSearchParams({web_client_id:id});
+  let r=await authFetch('/web-client/disconnect',{method:'POST',body:fd});
+  if(!r.ok){notify('Unable to disconnect web client ('+r.status+')','err');return}
+  if(id===cid){paired='';saveToken('')}
+  lastClientsSig='';lastPhonesSig='';
+  notify('Web client disconnected','ok');
+  await load();
+}
+
+function render(id,a){
+  let g=$(id);
+  const full=showAll[id];
+  const btn=$(id+'All');
+  if(btn)btn.textContent=full?'Show Less':'View All ('+a.length+')';
+  if(!a.length){g.innerHTML='<div class="empty" style="grid-column:1/-1;min-height:130px">No files yet.</div>';return}
+  const slice=full?a:a.slice(0,6);
+  g.innerHTML='';
+  slice.forEach(p=>{
+    const card=document.createElement('div');
+    card.className='file';
+    const u=fileUrl(p.url);
+    if(p.type==='image'){
+      const img=document.createElement('img');img.src=u;img.alt=p.filename||'image';img.loading='lazy';card.appendChild(img);
+    }else if(p.type==='video'){
+      const vid=document.createElement('video');vid.src=u;vid.muted=true;vid.preload='metadata';card.appendChild(vid);
+    }else{
+      const ic=document.createElement('div');ic.className='fileIcon';ic.textContent=p.type==='pdf'?'PDF':'📄';card.appendChild(ic);
+    }
+    const meta=document.createElement('div');
+    meta.className='meta';
+    meta.innerHTML=esc(p.filename||'file')+'<br>'+fmt(p.size)+'<br>';
+    const dl=document.createElement('a');
+    dl.href=u;dl.download=p.filename||'file';dl.textContent='Download';
+    dl.onclick=e=>e.stopPropagation();
+    meta.appendChild(dl);
+    card.appendChild(meta);
+    card.onclick=()=>openViewer(p);
+    g.appendChild(card);
+  });
+}
+
+function openViewer(p){
+  const modal=$('modal'),viewer=$('viewer');
+  zoom=1;
+  const u=fileUrl(p.url);
+  viewer.innerHTML='';
+  $('download').href=u;
+  $('download').download=p.filename||'file';
+  $('zoomReset').textContent='100%';
+  let el;
+  if(p.type==='image'){
+    el=document.createElement('img');el.id='viewerMedia';el.src=u;el.alt=p.filename||'';el.style.transform='scale(1)';
+  }else if(p.type==='video'){
+    el=document.createElement('video');el.id='viewerMedia';el.src=u;el.controls=true;el.autoplay=true;
+  }else if(p.type==='pdf'||String(p.filename||'').toLowerCase().endsWith('.pdf')){
+    el=document.createElement('iframe');el.id='viewerMedia';el.src=u;
+  }else{
+    el=document.createElement('div');el.style.textAlign='center';
+    el.innerHTML='<div style="font-size:56px">📄</div><h3>'+esc(p.filename||'file')+'</h3><p class="small">'+fmt(p.size)+'</p>';
+  }
+  viewer.appendChild(el);
+  modal.classList.remove('hidden');
+}
+
+function applyZoom(){
+  const m=$('viewerMedia');
+  if(m&&m.tagName==='IMG')m.style.transform='scale('+zoom+')';
+  $('zoomReset').textContent=Math.round(zoom*100)+'%';
+}
+$('zoomOut').onclick=()=>{zoom=Math.max(.25,zoom-.25);applyZoom()};
+$('zoomIn').onclick=()=>{zoom=Math.min(4,zoom+.25);applyZoom()};
+$('zoomReset').onclick=()=>{zoom=1;applyZoom()};
+$('close').onclick=()=>{$('modal').classList.add('hidden');$('viewer').innerHTML=''};
+
+function uploadFileWithProgress(file){
+  return new Promise((resolve)=>{
+    if(!paired){notify('Pair a phone with this browser before uploading.','err');resolve(false);return}
+    const row=document.createElement('div');
+    row.className='uploadRow';
+    row.innerHTML='<div class="uploadRowHead"><b>'+esc(file.name)+'</b><span class="small">0%</span><button class="btn danger" style="padding:4px 10px">Cancel</button></div><div class="progress"><i></i></div>';
+    $('uploadQueue').prepend(row);
+    const label=row.querySelector('span'),bar=row.querySelector('i'),cancelBtn=row.querySelector('button');
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/upload');
+    xhr.withCredentials=true;
+    if(sessionToken)xhr.setRequestHeader('X-PhotoSync-Session',sessionToken);
+    xhr.upload.onprogress=e=>{
+      if(e.lengthComputable){
+        const pct=Math.min(100,Math.round(e.loaded*100/e.total));
+        bar.style.width=pct+'%';
+        label.textContent=pct+'% • '+fmt(e.loaded)+' / '+fmt(e.total);
+      }
+    };
+    xhr.onload=()=>{
+      if(xhr.status>=200&&xhr.status<300){
+        bar.style.width='100%';label.textContent='Sent ✓';cancelBtn.remove();
+        setTimeout(()=>row.remove(),2500);
+        resolve(true);
+      }else{
+        let msg='HTTP '+xhr.status;
+        try{const d=JSON.parse(xhr.responseText||'{}');msg=d.detail||d.message||msg}catch(_){}
+        label.textContent='Failed: '+msg;cancelBtn.textContent='Dismiss';cancelBtn.onclick=()=>row.remove();
+        if(xhr.status===401){paired='';saveToken('');notify('Pairing session expired — pair again.','err')}
+        else notify('Upload failed: '+msg,'err');
+        resolve(false);
+      }
+    };
+    xhr.onerror=()=>{label.textContent='Network error';cancelBtn.textContent='Dismiss';cancelBtn.onclick=()=>row.remove();notify('Upload network error','err');resolve(false)};
+    xhr.onabort=()=>{label.textContent='Cancelled';setTimeout(()=>row.remove(),1500);resolve(false)};
+    cancelBtn.onclick=()=>xhr.abort();
+    const fd=new FormData();
+    fd.append('file',file);
+    fd.append('source','web');
+    fd.append('web_client_id',cid);
+    fd.append('target_device_id',paired);
+    xhr.send(fd);
+  });
+}
+
+function openText(){$('textPanel').scrollIntoView({behavior:'smooth'})}
+window.__lastDevices=[];
+$('selectFiles').onclick=()=>input.click();
+$('sendNav').onclick=()=>input.click();
+$('receiveFiles').onclick=()=>$('receivedAll').scrollIntoView({behavior:'smooth'});
+$('sendTextAction').onclick=openText;
+$('textNav').onclick=openText;
+$('sentAll').onclick=()=>{showAll.sent=!showAll.sent;render('sent',items.sent)};
+$('receivedAll').onclick=()=>{showAll.received=!showAll.received;render('received',items.received)};
+
+input.onchange=async()=>{
+  const files=[...input.files];
+  input.value='';
+  if(!paired){notify('Pair a phone with this browser first.','err');return}
+  let ok=0;
+  for(const f of files){if(await uploadFileWithProgress(f))ok++}
+  if(ok)notify('Sent '+ok+' file'+(ok===1?'':'s')+' ✓','ok');
+  lastFilesSig.sent='';
+  await load();
+};
+
+$('pairBtn').onclick=()=>{
+  const devices=window.__lastDevices||[];
+  if(selectedDeviceId)selectPhone(selectedDeviceId,selectedDeviceIp);
+  else if(devices.length===1)selectPhone(devices[0].device_id,devices[0].ip);
+  else{notify('Select a connected phone to pair.','');$('phones').scrollIntoView({behavior:'smooth'})}
+};
+$('pairGo').onclick=async()=>{
+  if(!selectedDeviceId){$('pinError').textContent='Select a phone first';return}
+  await pairPhone(selectedDeviceId,selectedDeviceIp,$('pinInput').value);
+};
+$('closePin').onclick=()=>{$('pinModal').classList.add('hidden')};
+$('pinInput').onkeydown=e=>{if(e.key==='Enter')$('pairGo').click()};
+$('menuToggle').onclick=()=>{$('side').classList.toggle('hiddenSide');$('main').classList.toggle('full')};
+$('copyAddress').onclick=async()=>{
+  const ok=await copyText($('serverAddress').textContent);
+  notify(ok?'Server address copied ✓':'Copy failed — select and copy manually',ok?'ok':'err');
+};
+
+async function loadServerPinInto(boxEl,noteEl){
+  try{
+    const r=await authFetch('/api/server-pin?t='+Date.now());
+    const d=await r.json().catch(()=>({}));
+    if(r.ok&&d.pairing_pin){boxEl.textContent=d.pairing_pin;boxEl.classList.remove('hidden');if(noteEl)noteEl.textContent='';return true}
+    boxEl.textContent='—';
+    if(noteEl)noteEl.textContent=d.detail||'Open http://localhost:8000/dashboard/ on the PC host to view the PIN.';
+    return false;
+  }catch(e){boxEl.textContent='—';if(noteEl)noteEl.textContent='Could not fetch PC Server PIN.';return false}
+}
+
+async function showQr(){
+  $('qrError').textContent='';
+  $('qrPinBox').classList.add('hidden');
+  $('qrModal').classList.remove('hidden');
+  try{
+    const r=await authFetch('/api/server-qr?t='+Date.now());
+    if(!r.ok){
+      const d=await r.json().catch(()=>({}));
+      $('qrImage').removeAttribute('src');
+      $('qrError').textContent=d.detail||'Open this dashboard on the PC host (localhost) to display the pairing QR.';
+      return;
+    }
+    const svg=await r.text();
+    const blob=new Blob([svg],{type:'image/svg+xml'});
+    if(window.__qrObjUrl)URL.revokeObjectURL(window.__qrObjUrl);
+    window.__qrObjUrl=URL.createObjectURL(blob);
+    $('qrImage').src=window.__qrObjUrl;
+    await loadServerPinInto($('qrPinBox'),$('qrError'));
+  }catch(e){$('qrError').textContent='QR unavailable: '+(e.message||'network error')}
+}
+$('showQr').onclick=showQr;
+$('refreshQr').onclick=showQr;
+$('closeQr').onclick=()=>{$('qrModal').classList.add('hidden')};
+$('settingsNav').onclick=async()=>{$('settingsAddress').textContent=location.origin;$('settingsModal').classList.remove('hidden');await loadServerPinInto($('settingsPinBox'),$('settingsNote'))};
 $('closeSettings').onclick=()=>$('settingsModal').classList.add('hidden');
-$('refreshServerPin').onclick=async()=>{let r=await fetch('/api/server-pin/refresh',{method:'POST'});if(!r.ok){alert('Unable to refresh PC pairing PIN');return}load();showQr()};
-$('receiveNav').onclick=()=>$('receivedAll').scrollIntoView({behavior:'smooth'});$('connectedNav').onclick=()=>$('phones').scrollIntoView({behavior:'smooth'});$('webClientsNav').onclick=()=>$('webClients').scrollIntoView({behavior:'smooth'});
+$('refreshServerPin').onclick=async()=>{
+  let r=await authFetch('/api/server-pin/refresh',{method:'POST'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){notify(d.detail||'Unable to refresh PC pairing PIN','err');return}
+  paired='';selectedDeviceId='';selectedDeviceIp='';saveToken('');
+  lastPhonesSig='';lastClientsSig='';lastFilesSig={sent:'',received:''};
+  notify('New PC Server PIN generated — reconnect your phone and browser','ok');
+  $('settingsPinBox').textContent=d.pairing_pin||'—';
+  await load();
+  await showQr();
+};
+$('receiveNav').onclick=()=>$('receivedAll').scrollIntoView({behavior:'smooth'});
+$('connectedNav').onclick=()=>$('phones').scrollIntoView({behavior:'smooth'});
+$('webClientsNav').onclick=()=>$('webClients').scrollIntoView({behavior:'smooth'});
+
 function autoText(){let e=$('textInput');e.style.height='auto';e.style.height=Math.min(e.scrollHeight,220)+'px';e.style.overflowY=e.scrollHeight>220?'auto':'hidden'}
 $('textInput').oninput=autoText;
-$('pasteText').onclick=async()=>{try{$('textInput').value=await navigator.clipboard.readText();autoText();$('textMsg').textContent='Pasted ✓'}catch(e){$('textMsg').textContent='Clipboard permission denied'}};
-async function pasteImage(){try{if(!navigator.clipboard?.read)throw Error('Image clipboard API unavailable');let items=await navigator.clipboard.read();for(const item of items){const type=item.types.find(t=>t.startsWith('image/'));if(type){let blob=await item.getType(type);let file=new File([blob],'clipboard_image_'+Date.now()+'.'+(type.split('/')[1]||'png'),{type});if(!paired){$('textMsg').textContent='Pair a phone first';return}let fd=new FormData();fd.append('file',file);fd.append('source','web');fd.append('web_client_id',cid);fd.append('target_device_id',paired);$('textMsg').textContent='Sending image…';let r=await fetch('/upload',{method:'POST',body:fd});$('textMsg').textContent=r.ok?'Image sent ✓':'Image send failed';if(r.ok)load();return}}$('textMsg').textContent='No image in clipboard'}catch(e){$('textMsg').textContent='Image clipboard permission denied or unavailable'}};
+$('pasteText').onclick=async()=>{
+  try{
+    if(!navigator.clipboard?.readText)throw Error('Unavailable on plain HTTP');
+    $('textInput').value=await navigator.clipboard.readText();autoText();$('textMsg').textContent='Pasted ✓';
+  }catch(e){$('textMsg').textContent='Press Ctrl+V / paste directly (clipboard API requires HTTPS/localhost)'}
+};
+async function pasteImage(){
+  try{
+    if(!navigator.clipboard?.read)throw Error('Image clipboard API unavailable');
+    let items=await navigator.clipboard.read();
+    for(const item of items){
+      const type=item.types.find(t=>t.startsWith('image/'));
+      if(type){
+        let blob=await item.getType(type);
+        let file=new File([blob],'clipboard_image_'+Date.now()+'.'+(type.split('/')[1]||'png'),{type});
+        if(!paired){$('textMsg').textContent='Pair a phone first';return}
+        $('textMsg').textContent='Sending image…';
+        const ok=await uploadFileWithProgress(file);
+        $('textMsg').textContent=ok?'Image sent ✓':'Image send failed';
+        if(ok)await load();
+        return;
+      }
+    }
+    $('textMsg').textContent='No image in clipboard';
+  }catch(e){$('textMsg').textContent='Image clipboard requires HTTPS/localhost permission'}
+}
 $('pasteImage').onclick=pasteImage;
-$('clearText').onclick=()=>{$('textInput').value='';autoText();$('textMsg').textContent=''};$('sendText').onclick=async()=>{if(!paired){$('textMsg').textContent='Pair a phone first';return}let t=$('textInput').value;if(!t.trim())return;$('textMsg').textContent='Sending…';let f=new File([t],'text_'+Date.now()+'.txt',{type:'text/plain'}),fd=new FormData();fd.append('file',f);fd.append('source','web');fd.append('web_client_id',cid);fd.append('target_device_id',paired);let r=await fetch('/upload',{method:'POST',body:fd});$('textMsg').textContent=r.ok?'Sent ✓':'Send failed';if(r.ok){$('textInput').value='';load()}};
-$('receiveText').onclick=async()=>{let r=await fetch('/web-client/state?web_client_id='+encodeURIComponent(cid));let s=await r.json();let a=(s.received||[]).filter(x=>(x.filename||'').endsWith('.txt'));$('textReceived').innerHTML=a.length?a.map(x=>'<a href="'+esc(x.url)+'?web_client_id='+encodeURIComponent(cid)+'" download>'+esc(x.filename)+'</a>').join('<br>'):'No received text yet'};
-$('close').onclick=()=>{$('modal').classList.add('hidden');$('viewer').innerHTML=''};
+$('clearText').onclick=()=>{$('textInput').value='';autoText();$('textMsg').textContent=''};
+$('sendText').onclick=async()=>{
+  if(!paired){$('textMsg').textContent='Pair a phone first';return}
+  let t=$('textInput').value;if(!t.trim())return;
+  $('textMsg').textContent='Sending…';
+  let f=new File([t],'text_'+Date.now()+'.txt',{type:'text/plain'});
+  const ok=await uploadFileWithProgress(f);
+  $('textMsg').textContent=ok?'Sent ✓':'Send failed';
+  if(ok){$('textInput').value='';autoText();await load()}
+};
+$('receiveText').onclick=async()=>{
+  let r=await authFetch('/web-client/state?web_client_id='+encodeURIComponent(cid));
+  if(!r.ok){$('textReceived').textContent='Pair a phone first to load received text.';return}
+  let s=await r.json();
+  let a=(s.received||[]).filter(x=>(x.filename||'').toLowerCase().endsWith('.txt'));
+  const box=$('textReceived');
+  if(!a.length){box.textContent='No received text yet';return}
+  box.innerHTML='';
+  for(const x of a.slice(0,10)){
+    const u=fileUrl(x.url);
+    const wrap=document.createElement('div');
+    wrap.style.marginTop='8px';
+    const link=document.createElement('a');link.href=u;link.download=x.filename;link.textContent=x.filename;link.style.color='#70b7ff';
+    const btn=document.createElement('button');btn.className='btn alt';btn.style.cssText='padding:4px 10px;margin-left:8px';btn.textContent='Preview';
+    const pre=document.createElement('div');pre.className='textPreview hidden';
+    btn.onclick=async()=>{
+      if(!pre.classList.contains('hidden')){pre.classList.add('hidden');return}
+      const tr=await authFetch(u);
+      pre.textContent=tr.ok?await tr.text():'Unable to read text ('+tr.status+')';
+      pre.classList.remove('hidden');
+    };
+    wrap.appendChild(link);wrap.appendChild(btn);wrap.appendChild(pre);box.appendChild(wrap);
+  }
+};
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    ['modal','qrModal','settingsModal','pinModal'].forEach(id=>$(id).classList.add('hidden'));
+    $('viewer').innerHTML='';
+  }
+});
 load();setInterval(load,4000);
 </script></body></html>

@@ -28,7 +28,7 @@
         </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="86dp" android:background="@drawable/ps_connected_card"
                 android:gravity="center_vertical" android:padding="14dp">
-                <TextView android:layout_width="14dp" android:layout_height="14dp" android:layout_marginEnd="10dp" android:background="@drawable/ps_green_dot"/>
+                <View android:id="@+id/connectionStatusDot" android:layout_width="14dp" android:layout_height="14dp" android:layout_marginEnd="10dp" android:background="@drawable/ps_green_dot"/>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Connection Status"
                         android:textColor="#101827" android:textSize="16sp" android:textStyle="bold"/>
@@ -45,13 +45,16 @@
                 </LinearLayout>
             </LinearLayout>
 
-            
+            <TextView android:id="@+id/statusText" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:paddingStart="12dp" android:paddingEnd="12dp"
+                android:paddingTop="8dp" android:paddingBottom="8dp"
+                android:background="@drawable/ps_white_card" android:text="Ready"
+                android:textColor="#31415E" android:textSize="12sp"/>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:text="Other / PC Servers" android:textColor="#101827" android:textSize="21sp" android:textStyle="bold"/>
-                <LinearLayout android:id="@+id/otherServersSection" android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp" android:orientation="vertical" android:background="@drawable/ps_action_purple_light" android:padding="12dp">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Other / PC Servers"
-                        android:textColor="#261A50" android:textSize="15sp" android:textStyle="bold"/>
+            <LinearLayout android:id="@+id/otherServersSection" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp" android:orientation="vertical" android:background="@drawable/ps_action_purple_light" android:padding="12dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PC Server"
+                        android:textColor="#261A50" android:textSize="16sp" android:textStyle="bold"/>
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp"
                         android:text="Connect to an existing PhotoSync PC server" android:textColor="#6D6390" android:textSize="11sp"/>
                     <EditText android:id="@+id/serverUrlInput" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="8dp"
@@ -152,7 +155,7 @@
 
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:gravity="center_vertical">
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Recent Activity" android:textColor="#101827" android:textSize="21sp" android:textStyle="bold"/>
-                <TextView android:id="@+id/clearHistoryButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clear All  ▱" android:textColor="#53617A" android:textSize="12sp" android:clickable="true" android:focusable="true"/>
+                <TextView android:id="@+id/clearHistoryButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="↻ Refresh" android:textColor="#315BEA" android:textSize="13sp" android:textStyle="bold" android:padding="4dp" android:clickable="true" android:focusable="true"/>
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp">
                 <TextView android:id="@+id/sentCard" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:layout_marginEnd="4dp" android:gravity="center"
@@ -163,7 +166,6 @@
             <LinearLayout android:id="@+id/sentFilesContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"/>
             <LinearLayout android:id="@+id/receivedFilesContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="6dp"/>
 
-            <TextView android:id="@+id/statusText" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone"/>
             <TextView android:id="@+id/pairingPinText" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone"/>
         </LinearLayout>
     </ScrollView>
@@ -175,15 +177,14 @@
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="Embedded Server" android:textColor="#101827" android:textSize="24sp" android:textStyle="bold"/>
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:text="A dedicated local server page for browser pairing and direct file transfer."
+                android:text="Host a local PhotoSync server on this phone for browser pairing and direct file transfer."
                 android:textColor="#68748A" android:textSize="12sp"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="Embedded Server" android:textColor="#101827" android:textSize="21sp" android:textStyle="bold"/>
                 <LinearLayout android:id="@+id/embeddedServerSection" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:layout_marginTop="12dp" android:orientation="vertical" android:background="@drawable/ps_white_card" android:padding="14dp">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
                         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Embedded Server"
-                                android:textColor="#111827" android:textSize="17sp" android:textStyle="bold"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Status"
+                                android:textColor="#111827" android:textSize="16sp" android:textStyle="bold"/>
                             <TextView android:id="@+id/embeddedServerStatus" android:layout_width="wrap_content" android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp" android:text="Stopped" android:textColor="#68748A" android:textSize="11sp"/>
                         </LinearLayout>
@@ -249,11 +250,11 @@
 </FrameLayout>
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="72dp" android:background="@drawable/ps_bottom_nav" android:gravity="center_vertical">
-        <TextView android:id="@+id/bottomHomeButton" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="⌂&#10;Home" android:textColor="#315BEA" android:textSize="12sp"/>
-        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="□&#10;Files" android:textColor="#46546E" android:textSize="12sp"/>
+        <TextView android:id="@+id/bottomHomeButton" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="⌂&#10;Home" android:textColor="#315BEA" android:textSize="12sp" android:clickable="true" android:focusable="true"/>
+        <TextView android:id="@+id/bottomFilesButton" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="□&#10;Files" android:textColor="#46546E" android:textSize="12sp" android:clickable="true" android:focusable="true"/>
         <TextView android:id="@+id/bottomSendButton" android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:gravity="center"
             android:text="➤&#10;Send" android:textColor="#FFFFFF" android:textSize="12sp" android:background="@drawable/ps_bottom_send" android:clickable="true" android:focusable="true"/>
         <TextView android:id="@+id/bottomServerButton" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▣&#10;Server" android:textColor="#46546E" android:textSize="12sp" android:clickable="true" android:focusable="true"/>
-        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▣&#10;Devices" android:textColor="#46546E" android:textSize="12sp"/>
+        <TextView android:id="@+id/bottomDevicesButton" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▯&#10;Devices" android:textColor="#46546E" android:textSize="12sp" android:clickable="true" android:focusable="true"/>
     </LinearLayout>
 </LinearLayout>
