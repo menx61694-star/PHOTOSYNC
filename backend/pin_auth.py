@@ -498,13 +498,28 @@ def install(app):
             pin = request.headers.get(_PAIR_PIN_HEADER, "").strip()
             device_id = request.headers.get(_PAIR_DEVICE_HEADER, "").strip()
             web_client_id = request.headers.get(_PAIR_CLIENT_HEADER, "").strip()
-            if not pin or not device_id or not web_client_id:
+            if not device_id or not web_client_id:
+                return JSONResponse(
+                    {"detail": "Device ID and web client ID are required"},
+                    status_code=400,
+                )
+            origin = (request.headers.get("origin") or "").strip()
+            is_local_origin = True
+            if origin:
+                from urllib.parse import urlparse
+                parsed_origin = urlparse(origin)
+                is_local_origin = (
+                    parsed_origin.scheme in {"http", "https"}
+                    and (parsed_origin.hostname or "").lower() in {"localhost", "127.0.0.1", "::1"}
+                )
+            local_trusted = _is_loopback_request(request) and is_local_origin
+            if not local_trusted and not pin:
                 return JSONResponse(
                     {"detail": "PC Server PIN, device ID and web client ID are required"},
                     status_code=400,
                 )
             attempt_key = _attempt_key(request, device_id)
-            if not _record_attempt(attempt_key):
+            if not local_trusted and not _record_attempt(attempt_key):
                 return JSONResponse({"detail": "Too many PIN attempts; try again later"}, status_code=429)
             try:
                 manager = _app_manager(request.app)
@@ -512,7 +527,9 @@ def install(app):
                     return JSONResponse({"detail": "Selected phone is not connected to this PC server"}, status_code=409)
             except Exception:
                 return JSONResponse({"detail": "Could not verify the selected phone connection"}, status_code=503)
-            if not valid_server_pairing_pin(pin):
+            if not local_trusted and not valid_server_pairing_pin(pin):
+                return JSONResponse({"detail": "Invalid PC Server PIN", "code": "SERVER_PIN_INVALID"}, status_code=403)
+            if pin and not valid_server_pairing_pin(pin):
                 return JSONResponse({"detail": "Invalid PC Server PIN", "code": "SERVER_PIN_INVALID"}, status_code=403)
 
             owner_ip = manager.ip_for_device(device_id)

@@ -514,11 +514,13 @@ class PeerActivity : AppCompatActivity() {
         Socket().use { socket ->
             socket.tcpNoDelay = true
             socket.keepAlive = true
+            socket.sendBufferSize = 2 * 1024 * 1024
+            socket.receiveBufferSize = 2 * 1024 * 1024
             socket.soTimeout = SOCKET_TIMEOUT_MS
             socket.connect(InetSocketAddress(peer.address, peer.port), CONNECT_TIMEOUT_MS)
 
             val mime = contentResolver.getType(sourceUri) ?: "application/octet-stream"
-            val output = socket.getOutputStream()
+            val output = java.io.BufferedOutputStream(socket.getOutputStream(), 1024 * 1024)
 
             writeUtf8Line(
                 output,
@@ -538,7 +540,7 @@ class PeerActivity : AppCompatActivity() {
                 requireNotNull(input) { "Unable to open file" }
                 var sent = 0L
                 var lastUiUpdate = 0L
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(1024 * 1024)
                 while (true) {
                     val read = input.read(buffer)
                     if (read <= 0) break
@@ -565,10 +567,12 @@ class PeerActivity : AppCompatActivity() {
         try {
             socket.tcpNoDelay = true
             socket.keepAlive = true
+            socket.receiveBufferSize = 2 * 1024 * 1024
+            socket.sendBufferSize = 2 * 1024 * 1024
             socket.soTimeout = SOCKET_TIMEOUT_MS
 
             socket.use { s ->
-                val input = s.getInputStream()
+                val input = java.io.BufferedInputStream(s.getInputStream(), 1024 * 1024)
                 val header = JSONObject(readUtf8Line(input))
                 if (header.optString("protocol") != PROTOCOL) error("Unsupported protocol")
 
@@ -638,7 +642,7 @@ class PeerActivity : AppCompatActivity() {
     private fun copyFixedBytesWithProgress(input: InputStream, output: OutputStream, name: String, size: Long) {
         var received = 0L
         var lastUiUpdate = 0L
-        val buffer = ByteArray(64 * 1024)
+        val buffer = ByteArray(1024 * 1024)
         while (received < size) {
             val toRead = minOf(buffer.size.toLong(), size - received).toInt()
             val read = input.read(buffer, 0, toRead)

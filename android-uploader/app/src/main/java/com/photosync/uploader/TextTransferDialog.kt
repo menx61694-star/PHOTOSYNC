@@ -17,12 +17,12 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -39,7 +39,7 @@ object TextTransferDialog {
 
     fun show(context: Context) {
         val input = EditText(context).apply {
-            hint = "Type text to send…"
+            hint = "Type a message to send directly (no .txt file)…"
             setTextColor(Color.WHITE)
             setHintTextColor(0xFF8795A8.toInt())
             gravity = Gravity.TOP or Gravity.START
@@ -78,10 +78,10 @@ object TextTransferDialog {
             addView(pasteImage, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
         }
         val dialog = AlertDialog.Builder(context)
-            .setTitle("Text / Clipboard Transfer")
+            .setTitle("Text / Clipboard Chat")
             .setView(box)
             .setPositiveButton("Send", null)
-            .setNeutralButton("Receive", null)
+            .setNeutralButton("Messages", null)
             .setNegativeButton("Close", null)
             .create()
 
@@ -97,19 +97,29 @@ object TextTransferDialog {
 
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val text = input.text.toString()
+                val text = input.text.toString().trim()
                 if (text.isBlank()) {
-                    input.error = "Enter some text"
+                    input.error = "Enter a message"
                     return@setOnClickListener
                 }
                 send(context, text, dialog)
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                showReceived(context)
+                showMessages(context)
             }
             input.requestFocus()
         }
         dialog.show()
+    }
+
+    private fun resolveTarget(context: Context): Triple<String, Boolean, android.content.SharedPreferences> {
+        val prefs = context.getSharedPreferences("photosync", Context.MODE_PRIVATE)
+        val app = context.applicationContext as? PhotoSyncApplication
+        val local = app?.localServer?.isRunning() == true
+        val saved = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
+        val backend = prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/") ?: ""
+        val target = if (local) app?.localServer?.url()?.trim()?.removeSuffix("/") ?: "" else backend.ifBlank { saved }
+        return Triple(target, local, prefs)
     }
 
     private fun pasteImageFromClipboard(context: Context, dialog: AlertDialog?) {
@@ -129,7 +139,7 @@ object TextTransferDialog {
                 val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "png"
                 temp = File(context.cacheDir, "photosync_clipboard_${System.currentTimeMillis()}.$ext")
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    temp!!.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
+                    temp!!.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
                 } ?: error("Unable to read clipboard image")
                 if (!temp!!.isFile || temp!!.length() <= 0L) error("Clipboard image is empty")
                 sendImage(context, temp!!, mime, dialog)
@@ -143,12 +153,7 @@ object TextTransferDialog {
     }
 
     private fun sendImage(context: Context, file: File, mime: String, dialog: AlertDialog?) {
-        val prefs = context.getSharedPreferences("photosync", Context.MODE_PRIVATE)
-        val app = context.applicationContext as? PhotoSyncApplication
-        val local = app?.localServer?.isRunning() == true
-        val saved = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
-        val backend = prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/") ?: ""
-        val target = if (local) app?.localServer?.url()?.trim()?.removeSuffix("/") ?: "" else backend.ifBlank { saved }
+        val (target, local, prefs) = resolveTarget(context)
         if (target.isBlank()) {
             file.delete()
             postIfActivityAlive(context) {
@@ -161,27 +166,17 @@ object TextTransferDialog {
                 val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "png"
                 val name = "clipboard_image_${System.currentTimeMillis()}.$extension"
                 val body = file.asRequestBody(mime.toMediaType())
-                val response = if (local) {
-                    client.newCall(
-                        buildAuthenticatedRequest(context, "$target/upload?source=app&filename=${android.net.Uri.encode(name)}", local, prefs)
-                            .header("Content-Type", mime)
-                            .post(body)
-                            .build()
-                    ).execute()
+                val uploadUrl = if (local) {
+                    "$target/upload?source=app&filename=${android.net.Uri.encode(name)}"
                 } else {
-                    val form = MultipartBody.Builder().setType(MultipartBody.FORM)
-                        .addFormDataPart("source", "app")
-                        .addFormDataPart("filename", name)
-                        .addFormDataPart("device_id", DeviceIdentity(context).id)
-                        .addFormDataPart("file", name, body)
-                        .build()
-                    client.newCall(
-                        buildAuthenticatedRequest(context, "$target/upload", local, prefs)
-                            .post(form)
-                            .build()
-                    ).execute()
+                    "$target/upload-stream?source=app&filename=${android.net.Uri.encode(name)}&device_id=${android.net.Uri.encode(DeviceIdentity(context).id)}"
                 }
-                response.use {
+                client.newCall(
+                    buildAuthenticatedRequest(context, uploadUrl, local, prefs)
+                        .header("Content-Type", mime)
+                        .post(body)
+                        .build()
+                ).execute().use {
                     if (!it.isSuccessful) error("HTTP ${it.code}")
                 }
                 postIfActivityAlive(context) {
@@ -199,12 +194,7 @@ object TextTransferDialog {
     }
 
     private fun send(context: Context, text: String, dialog: AlertDialog) {
-        val prefs = context.getSharedPreferences("photosync", Context.MODE_PRIVATE)
-        val app = context.applicationContext as? PhotoSyncApplication
-        val local = app?.localServer?.isRunning() == true
-        val saved = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
-        val backend = prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/") ?: ""
-        val target = if (local) app?.localServer?.url()?.trim()?.removeSuffix("/") ?: "" else backend.ifBlank { saved }
+        val (target, local, prefs) = resolveTarget(context)
         if (target.isBlank()) {
             ToastCompat.show(context, "Connect to a PhotoSync server first")
             return
@@ -212,52 +202,40 @@ object TextTransferDialog {
 
         Thread {
             try {
-                val name = "text_${System.currentTimeMillis()}.txt"
-                val response = if (local) {
-                    val body = text.toRequestBody("text/plain; charset=utf-8".toMediaType())
-                    client.newCall(buildAuthenticatedRequest(context, "$target/text", local, prefs).post(body).build()).execute()
-                } else {
-                    val fileBody = text.toRequestBody("text/plain; charset=utf-8".toMediaType())
-                    val form = MultipartBody.Builder().setType(MultipartBody.FORM)
-                        .addFormDataPart("source", "app")
-                        .addFormDataPart("filename", name)
-                        .addFormDataPart("device_id", DeviceIdentity(context).id)
-                        .addFormDataPart("file", name, fileBody)
+                val payload = JSONObject().apply {
+                    put("text", text)
+                    put("sender", "phone")
+                    put("device_id", DeviceIdentity(context).id)
+                }.toString()
+                val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+                client.newCall(
+                    buildAuthenticatedRequest(context, "$target/api/messages", local, prefs)
+                        .post(body)
                         .build()
-                    client.newCall(
-                        buildAuthenticatedRequest(context, "$target/upload", local, prefs)
-                            .post(form).build()
-                    ).execute()
-                }
-                response.use {
+                ).execute().use {
                     if (!it.isSuccessful) error("HTTP ${it.code}")
                 }
                 postIfActivityAlive(context) {
-                    ToastCompat.show(context, "Text sent ✓")
+                    ToastCompat.show(context, "Message sent ✓")
                     if (dialog.isShowing) dialog.dismiss()
                 }
             } catch (e: Exception) {
                 postIfActivityAlive(context) {
-                    ToastCompat.show(context, "Text send failed: ${e.message}")
+                    ToastCompat.show(context, "Message send failed: ${e.message}")
                 }
             }
         }.start()
     }
 
-    private fun showReceived(context: Context) {
-        val prefs = context.getSharedPreferences("photosync", Context.MODE_PRIVATE)
-        val app = context.applicationContext as? PhotoSyncApplication
-        val local = app?.localServer?.isRunning() == true
-        val saved = prefs.getString("server_url", "")?.trim()?.removeSuffix("/") ?: ""
-        val backend = prefs.getString("backend_server_url", "")?.trim()?.removeSuffix("/") ?: ""
-        val target = if (local) app?.localServer?.url()?.trim()?.removeSuffix("/") ?: "" else backend.ifBlank { saved }
+    fun showMessages(context: Context) {
+        val (target, local, prefs) = resolveTarget(context)
         if (target.isBlank()) {
             ToastCompat.show(context, "Connect to a server first")
             return
         }
         Thread {
             try {
-                val req = buildAuthenticatedRequest(context, "$target/files?source=received", local, prefs).build()
+                val req = buildAuthenticatedRequest(context, "$target/api/messages", local, prefs).get().build()
                 client.newCall(req).execute().use { response ->
                     if (!response.isSuccessful) error("HTTP ${response.code}")
                     val raw = response.body?.string().orEmpty()
@@ -266,75 +244,93 @@ object TextTransferDialog {
                     } catch (_: Exception) {
                         error("Invalid response from server")
                     }
-                    val texts = mutableListOf<Pair<String, String>>()
-                    for (i in 0 until array.length()) {
-                        val item = array.optJSONObject(i) ?: continue
-                        val name = item.optString("filename", "")
-                        val url = item.optString("url", "")
-                        if (name.lowercase().endsWith(".txt") && url.isNotBlank()) texts.add(name to url)
-                    }
-                    postIfActivityAlive(context) { renderReceived(context, texts, target) }
+                    postIfActivityAlive(context) { renderMessages(context, array, target, local, prefs) }
                 }
             } catch (e: Exception) {
-                postIfActivityAlive(context) { ToastCompat.show(context, "Unable to load received text: ${e.message}") }
+                postIfActivityAlive(context) { ToastCompat.show(context, "Unable to load messages: ${e.message}") }
             }
         }.start()
     }
 
-    private fun renderReceived(context: Context, texts: List<Pair<String, String>>, base: String) {
+    private fun renderMessages(
+        context: Context,
+        messages: JSONArray,
+        target: String,
+        local: Boolean,
+        prefs: android.content.SharedPreferences
+    ) {
         val scroll = ScrollView(context)
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 8, 20, 8)
+            setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10))
         }
-        if (texts.isEmpty()) {
+        if (messages.length() == 0) {
             box.addView(TextView(context).apply {
-                text = "No received text yet"
-                setPadding(8, 20, 8, 20)
+                text = "No messages yet."
+                setPadding(dp(context, 8), dp(context, 20), dp(context, 8), dp(context, 20))
             })
         } else {
-            texts.forEach { (name, path) ->
-                val b = Button(context).apply {
-                    text = name
-                    isAllCaps = false
-                    setOnClickListener {
-                        readText(context, if (path.startsWith("http")) path else base + if (path.startsWith("/")) path else "/$path", name)
-                    }
+            for (i in 0 until messages.length()) {
+                val msg = messages.optJSONObject(i) ?: continue
+                val text = msg.optString("text", "")
+                val sender = if (msg.optString("sender") == "phone") "Phone" else "PC / Web"
+                val card = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(if (sender == "Phone") 0xFF142A2E.toInt() else 0xFF18243D.toInt())
+                    setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+                    layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(context, 8) }
                 }
-                box.addView(b)
+                val head = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                head.addView(TextView(context).apply {
+                    this.text = sender
+                    textSize = 11f
+                    setTextColor(0xFF9AC2FF.toInt())
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                })
+                head.addView(Button(context).apply {
+                    this.text = "Copy"
+                    isAllCaps = false
+                    textSize = 11f
+                    setOnClickListener {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("PhotoSync message", text))
+                        ToastCompat.show(context, "Copied ✓")
+                    }
+                })
+                card.addView(head)
+                card.addView(TextView(context).apply {
+                    this.text = text
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    setTextIsSelectable(true)
+                    setPadding(0, dp(context, 4), 0, 0)
+                })
+                box.addView(card)
             }
         }
         scroll.addView(box)
-        AlertDialog.Builder(context).setTitle("Received Text").setView(scroll).setPositiveButton("Close", null).show()
-    }
-
-    private fun readText(context: Context, url: String, name: String) {
-        Thread {
-            try {
-                val prefs = context.getSharedPreferences("photosync", Context.MODE_PRIVATE)
-                val app = context.applicationContext as? PhotoSyncApplication
-                val local = app?.localServer?.isRunning() == true
-                client.newCall(buildAuthenticatedRequest(context, url, local, prefs).build()).execute().use { response ->
-                    if (!response.isSuccessful) error("HTTP ${response.code}")
-                    val text = response.body?.string().orEmpty()
-                    val preview = if (text.length > 20_000) text.take(20_000) + "\n… (truncated)" else text
-                    postIfActivityAlive(context) {
-                        AlertDialog.Builder(context)
-                            .setTitle(name)
-                            .setMessage(preview)
-                            .setNeutralButton("Copy") { _, _ ->
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText(name, text))
-                                ToastCompat.show(context, "Copied to clipboard ✓")
-                            }
-                            .setPositiveButton("Close", null)
-                            .show()
+        AlertDialog.Builder(context)
+            .setTitle("Messages (${messages.length()})")
+            .setView(scroll)
+            .setNeutralButton("Clear") { _, _ ->
+                Thread {
+                    try {
+                        client.newCall(
+                            buildAuthenticatedRequest(context, "$target/api/messages", local, prefs)
+                                .delete()
+                                .build()
+                        ).execute().use {}
+                        postIfActivityAlive(context) { ToastCompat.show(context, "Messages cleared") }
+                    } catch (e: Exception) {
+                        postIfActivityAlive(context) { ToastCompat.show(context, "Clear failed: ${e.message}") }
                     }
-                }
-            } catch (e: Exception) {
-                postIfActivityAlive(context) { ToastCompat.show(context, "Unable to open text: ${e.message}") }
+                }.start()
             }
-        }.start()
+            .setPositiveButton("Close", null)
+            .show()
     }
 }
 
